@@ -22,7 +22,10 @@ case "$CONFIGURATION" in
   *) usage; exit 2 ;;
 esac
 
-pkill -x "$APP_NAME" >/dev/null 2>&1 || true
+# A build or package must not interrupt a separate photo review session.
+if [[ "$MODE" != "--build-only" ]]; then
+  pkill -x "$APP_NAME" >/dev/null 2>&1 || true
+fi
 if [[ ! -f Resources/AppIcon.icns || ! -f Resources/AppIcon.png || script/generate_icon.swift -nt Resources/AppIcon.icns || Resources/AppIconArtwork.png -nt Resources/AppIcon.icns ]]; then
   swift script/generate_icon.swift "$PHOTOSTUDIO_ROOT/Resources"
 fi
@@ -30,12 +33,23 @@ swift build "${PHOTOSTUDIO_SWIFT_FLAGS[@]}" --configuration "$CONFIGURATION" --p
 BIN_DIR="$(swift build "${PHOTOSTUDIO_SWIFT_FLAGS[@]}" --configuration "$CONFIGURATION" --show-bin-path)"
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+mkdir -p "$APP_BUNDLE/Contents/Frameworks"
+ditto "$BIN_DIR/Sparkle.framework" "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
+codesign --verify --deep --strict "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
 cp "$BIN_DIR/$APP_NAME" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 cp -R "$BIN_DIR/PhotoStudio_PhotoStudio.bundle" "$APP_BUNDLE/Contents/Resources/"
 cp Resources/AppIcon.icns "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 cp Resources/Info.plist "$APP_BUNDLE/Contents/Info.plist"
 chmod +x "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
-codesign --force --deep --sign - "$APP_BUNDLE"
+# Only resolve Sparkle from the bundled Frameworks directory after shipping.
+executable="$APP_BUNDLE/Contents/MacOS/$APP_NAME"
+while IFS= read -r search_path; do
+  if [[ "$search_path" == /*/PackageFrameworks ]]; then
+    install_name_tool -delete_rpath "$search_path" "$executable"
+  fi
+done < <(otool -l "$executable" | awk '/cmd LC_RPATH/{getline; getline; sub(/^ *path /,""); sub(/ \(offset [0-9]+\)$/,""); print}')
+codesign --force --sign - "$APP_BUNDLE"
+codesign --verify --deep --strict "$APP_BUNDLE"
 echo "Built: $APP_BUNDLE"
 open_app() { /usr/bin/open -n "$APP_BUNDLE"; }
 case "$MODE" in

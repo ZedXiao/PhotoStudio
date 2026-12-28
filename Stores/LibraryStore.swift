@@ -10,6 +10,15 @@ final class LibraryStore {
     @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored private let preferences: BrowsingPreferences
     private(set) var directoryPreferences: [String: DirectoryPreferences]
+    private var reviewRevision = 0
+    func review(for asset: PhotoAsset) -> PhotoReview {
+        _ = reviewRevision
+        return PhotoReview.read(asset, from: defaults)
+    }
+    func setReview(_ mark: PhotoReview, for asset: PhotoAsset) {
+        mark.save(asset, to: defaults)
+        reviewRevision += 1
+    }
     var deleteCompanionRaw: Bool { didSet { preferences.deleteCompanionRaw = deleteCompanionRaw } }
     var lastDirectoryPath: String? {
         get { defaults.string(forKey: "lastDirectoryPath") }

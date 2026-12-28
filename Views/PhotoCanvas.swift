@@ -11,6 +11,7 @@ struct PhotoCanvas: NSViewRepresentable {
     let onZoom: (Double, Bool) -> Void
     let onNavigate: (Int) -> Void
     let onDelete: () -> Void
+    let onImmersive: () -> Void
 
     func makeNSView(context: Context) -> PhotoScrollView {
         let view = PhotoScrollView()
@@ -19,6 +20,7 @@ struct PhotoCanvas: NSViewRepresentable {
     }
     func updateNSView(_ view: PhotoScrollView, context: Context) {
         view.onZoom = onZoom; view.onNavigate = onNavigate; view.onDelete = onDelete
+        view.onImmersive = onImmersive
         view.interactionsEnabled = isEnabled
         view.setImage(image, id: imageID)
         if isEnabled, view.lastFocusRequest != focusRequest {
@@ -57,7 +59,11 @@ final class PhotoScrollView: NSScrollView {
     private var lastSwipeNavigationTime = -Double.infinity
     var lastRequest: UUID?
     var lastFocusRequest: UUID?
-    var interactionsEnabled = true
+    var onImmersive: (() -> Void)?
+    private var inspection: (fit: Bool, zoom: CGFloat, origin: NSPoint)?
+    var interactionsEnabled = true {
+        didSet { if !interactionsEnabled { endInspection() } }
+    }
     var onZoom: ((Double, Bool) -> Void)?
     var onNavigate: ((Int) -> Void)?
     var onDelete: (() -> Void)?
@@ -80,11 +86,16 @@ final class PhotoScrollView: NSScrollView {
         documentView = imageView
         magnificationObserver = observe(\.magnification, options: [.new]) { [weak self] _, _ in self?.report() }
         setAccessibilityIdentifier("photoCanvas")
-        setAccessibilityLabel("照片预览；方向键或触控板左右滑动切图，加减键缩放，双击切换百分之百")
+        setAccessibilityLabel("照片预览；方向键或触控板左右滑动切图，加减键缩放，双击切换百分之百，按住空格临时检查焦点")
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        if let window {
+            NotificationCenter.default.addObserver(self, selector: #selector(endInspection),
+                                                   name: NSWindow.didResignKeyNotification, object: window)
+        } else { endInspection() }
         guard window != nil else { return }
         resizeDocument()
         DispatchQueue.main.async { [weak self] in
@@ -95,6 +106,7 @@ final class PhotoScrollView: NSScrollView {
     }
     func setImage(_ image: CGImage, id: String) {
         guard imageID != id else { return }
+        inspection = nil
         imageID = id; pixelSize = CGSize(width: image.width, height: image.height)
         imageView.image = image
         resizeDocument(); fitMode = true
@@ -183,10 +195,44 @@ final class PhotoScrollView: NSScrollView {
         DispatchQueue.main.async { [weak self] in self?.onZoom?(value, fit) }
     }
     override func mouseDown(with event: NSEvent) { if interactionsEnabled { window?.makeFirstResponder(self) } }
+    private func beginInspection() {
+        guard inspection == nil, let window else { return }
+        let original = contentView.bounds
+        inspection = (fitMode, magnification, original.origin)
+        let pointer = imageView.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        let point = imageView.bounds.contains(pointer) ? pointer : NSPoint(x: original.midX, y: original.midY)
+        fitMode = false
+        setMagnification(1, centeredAt: point)
+        var rect = contentView.bounds
+        rect.origin = NSPoint(x: point.x - rect.width / 2, y: point.y - rect.height / 2)
+        contentView.scroll(to: contentView.constrainBoundsRect(rect).origin)
+        reflectScrolledClipView(contentView)
+        report()
+    }
+    @objc private func endInspection() {
+        guard let saved = inspection else { return }
+        inspection = nil
+        if saved.fit { fit(); return }
+        setZoom(saved.zoom)
+        var rect = contentView.bounds
+        rect.origin = saved.origin
+        contentView.scroll(to: contentView.constrainBoundsRect(rect).origin)
+        reflectScrolledClipView(contentView)
+    }
+    override func resignFirstResponder() -> Bool {
+        endInspection()
+        return super.resignFirstResponder()
+    }
+    override func keyUp(with event: NSEvent) {
+        if event.keyCode == 49 { endInspection(); return }
+        super.keyUp(with: event)
+    }
     override func keyDown(with event: NSEvent) {
         guard interactionsEnabled else { super.keyDown(with: event); return }
         if event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
             switch event.keyCode {
+            case 49: if !event.isARepeat { beginInspection() }; return
+            case 48: if !event.isARepeat { onImmersive?() }; return
             case 123: onNavigate?(-1); return
             case 124: onNavigate?(1); return
             case 51, 117: onDelete?(); return

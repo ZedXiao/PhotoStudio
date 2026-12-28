@@ -3,12 +3,13 @@ import PhotoStudioCore
 
 struct FilmstripView: View {
     let browser: BrowserStore
+    @AppStorage("thumbnailSize") private var size = 100.0
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 10) {
                     ForEach(browser.visible) { asset in
-                        ThumbnailCell(asset: asset, selected: browser.selection == asset.id) { browser.select(asset.id) }
+                        ThumbnailCell(asset: asset, selected: browser.selection == asset.id, mark: browser.library.review(for: asset), width: size) { browser.select(asset.id) }
                             .id(asset.id)
                     }
                 }
@@ -19,14 +20,18 @@ struct FilmstripView: View {
             .onChange(of: browser.selection) { _, value in if let value { proxy.scrollTo(value, anchor: .center) } }
             .onAppear { if let selection = browser.selection { proxy.scrollTo(selection, anchor: .center) } }
         }
-        .frame(height: 116)
+        .frame(height: Self.height(size))
         .disabled(browser.isDeleting)
+    }
+    static func height(_ size: Double) -> Double {
+        ceil(size * 0.745) + 41
     }
 }
 
 struct ThumbnailCell: View {
     let asset: PhotoAsset
     let selected: Bool
+    let mark: PhotoReview
     var width: CGFloat = 100
     var onOpen: (() -> Void)? = nil
     let action: () -> Void
@@ -47,6 +52,7 @@ struct ThumbnailCell: View {
                     }
                 }
                 .frame(width: width - 6, height: (width - 6) * 0.745)
+                .overlay(alignment: .topLeading) { ReviewBadge(mark: mark) }
                 .overlay(alignment: .bottomTrailing) {
                     Text(asset.isRaw ? "RAW" : asset.format)
                         .font(.system(size: width > 120 ? 10 : 8, weight: .semibold, design: .monospaced))
@@ -65,6 +71,7 @@ struct ThumbnailCell: View {
         .simultaneousGesture(TapGesture(count: 2).onEnded { onOpen?() })
         .help(onOpen == nil ? asset.name : "\(asset.name)\n双击打开照片，返回预览")
         .accessibilityLabel("\(asset.name)，\(asset.isRaw ? "RAW" : asset.format)")
+        .accessibilityValue("\(mark.stars) 星，\(mark.flag == .pick ? "保留" : mark.flag == .reject ? "淘汰" : "未标记")")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityAction(named: "打开预览") { onOpen?() ?? action() }
         .task(id: asset.cacheKey) {

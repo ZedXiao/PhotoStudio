@@ -2,6 +2,10 @@
 
 [项目首页](../README.md) · [English home](../README.en.md)
 
+## Sparkle 2.11.1
+
+应用内更新使用 [Sparkle](https://sparkle-project.org/)。完整许可和版权信息随应用提供。The app embeds the Sparkle framework for in-app updates. See the [bundled licenses](../Resources/Licenses/Sparkle-LICENSE.txt) and [archive provenance](../Vendor/README.md).
+
 ## LibRaw 0.22.3
 
 PhotoStudio 包含 LibRaw 0.22.3，Copyright © 2008–2025 LibRaw LLC。项目选择上游提供的 **CDDL 1.0** 选项；上游同时附带 LGPL 2.1 许可文本。完整版权及所含组件的声明保留在原始文件中。

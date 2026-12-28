@@ -4,6 +4,15 @@
 
 This log summarizes existing version notes. Linked original records preserve implementation and verification details in Chinese. The README and development guide describe current behavior.
 
+## 1.3.0 (build 12) — 2026-12-28
+
+- Check for signed updates from GitHub Releases in the app menu or Settings, install and relaunch.
+- Index visible photos, reuse directional prefetches, cache thumbnails on disk and show temporary RAW previews.
+- Show Trash previews and totals, remember confirmed choices only, stop on primary failure and support one-step undo.
+- Add immersive viewing, canvas backgrounds, thumbnail sizing, ratings and flags, RGB and luma histograms and hold-Space inspection.
+
+[Release notes](releases/v1.3.0.md)
+
 ## 1.2.7 (build 11) — 2026-11-03
 
 - Refresh the app icon with a pale background, blue/turquoise aperture, and warm yellow center, with consistent rounded corners and transparent edges at every size.

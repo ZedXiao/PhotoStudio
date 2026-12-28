@@ -57,6 +57,33 @@ final class DecoderTests: XCTestCase {
             XCTAssertNotNil(result.image.colorSpace)
         }
     }
+    func testThumbnailCacheSurvivesReopenAndInvalidatesByVersion() throws {
+        let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let asset = PhotoAsset(url: folder.appendingPathComponent("a.jpg"), byteSize: 11)
+        let changed = PhotoAsset(url: asset.url, byteSize: 12)
+        ThumbnailDiskCache(folder: folder).write(try makeImage(), for: asset.cacheKey)
+        let reopened = ThumbnailDiskCache(folder: folder)
+        XCTAssertEqual(reopened.read(asset.cacheKey)?.width, 30)
+        XCTAssertNil(reopened.read(changed.cacheKey))
+        reopened.remove(asset.cacheKey)
+        XCTAssertNil(reopened.read(asset.cacheKey))
+    }
+    func testHistogramTracksWhiteBlackAndSingleChannelClipping() throws {
+        let pixels: [UInt8] = [255,255,255,255, 0,0,0,255, 255,0,0,255, 0,0,0,0]
+        let image = try XCTUnwrap(CGImage(width: 4, height: 1, bitsPerComponent: 8, bitsPerPixel: 32,
+            bytesPerRow: 16, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+            provider: CGDataProvider(data: Data(pixels) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let histogram = try XCTUnwrap(PhotoHistogram.measure(image))
+        XCTAssertEqual(histogram.samples, 3)
+        XCTAssertEqual(histogram.clipped, 2)
+        XCTAssertEqual(histogram.red[255], 2)
+        XCTAssertEqual(histogram.green[255], 1)
+        XCTAssertEqual(histogram.blue[0], 2)
+        XCTAssertEqual(histogram.luma[54], 1)
+        XCTAssertEqual(histogram.luma[255], 1)
+    }
     private func makeImage() throws -> CGImage {
         var bytes = [UInt8](repeating: 0, count: 30 * 20 * 4)
         for index in stride(from: 0, to: bytes.count, by: 4) {

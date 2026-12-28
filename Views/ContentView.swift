@@ -7,22 +7,30 @@ struct ContentView: View {
     @State private var dropTargeted = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("showFilmstrip") private var showFilmstrip = true
+    @AppStorage("thumbnailSize") private var thumbnailSize = 100.0
+    @AppStorage("canvasBackground") private var background = CanvasBackground.system
+    @State private var columns: NavigationSplitViewVisibility = .all
+
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: Binding(
+            get: { browser.immersive ? .detailOnly : columns },
+            set: { if !browser.immersive { columns = $0 } }
+        )) {
             SidebarView(browser: browser)
         } detail: {
             GlassEffectContainer(spacing: 8) {
                 VStack(spacing: 10) {
-                    if browser.folder != nil {
+                    if browser.folder != nil && !browser.immersive {
                         ViewerHeaderView(browser: browser)
                     }
                     viewerArea
                 }
-                .padding(12)
+                .padding(browser.immersive ? 0 : 12)
             }
         }
         .navigationTitle(browser.directoryName ?? "PhotoStudio")
         .toolbar { toolbar }
+        .toolbarVisibility(browser.immersive ? .hidden : .automatic, for: .windowToolbar)
         .toolbarBackgroundVisibility(.automatic, for: .windowToolbar)
         .frame(minWidth: 990, minHeight: 650)
         .focusedSceneValue(\.photoBrowser, browser)
@@ -59,22 +67,34 @@ struct ContentView: View {
             let pending = OpenRequests.shared.consume()
             if !pending.isEmpty { browser.openURLs(pending) }
         }
-        .onChange(of: browser.visible.isEmpty) { _, empty in if empty { browser.galleryExpanded = false } }
+        .onChange(of: browser.visible.isEmpty) { _, empty in if empty { browser.galleryExpanded = false; browser.immersive = false } }
         .onChange(of: browser.deletePlan?.id) { _, plan in if plan == nil { browser.canvasFocusRequest = UUID() } }
     }
     private var viewerArea: some View {
         GeometryReader { geometry in
             let expanded = browser.galleryExpanded && !browser.visible.isEmpty
-            let hasFooter = browser.folder != nil
-            let compactHeight: CGFloat = hasFooter ? (showFilmstrip && !browser.visible.isEmpty ? 148 : 32) : 0
+            let hasFooter = browser.folder != nil && !browser.immersive
+            let compactHeight: CGFloat = hasFooter ? (showFilmstrip && !browser.visible.isEmpty ? FilmstripView.height(thumbnailSize) + 32 : 32) : 0
             ZStack(alignment: .bottom) {
                 // The preview's layout is independent of the drawer, including at 100% zoom.
                 VStack(spacing: hasFooter ? 10 : 0) {
                     preview
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .backgroundExtensionEffect(isEnabled: browser.photo != nil)
+                        .background {
+                            if browser.photo != nil || browser.rawPreview != nil {
+                                (browser.immersive && background == .system ? Color.black : background.color)
+                            }
+                        }
+                        .backgroundExtensionEffect(isEnabled: browser.photo != nil && background == .system && !browser.immersive)
+                        .overlay(alignment: .topTrailing) {
+                            if browser.showHistogram, !browser.immersive, !expanded,
+                               let photo = browser.photo, let asset = browser.selectedAsset {
+                                HistogramView(photo: photo, imageID: asset.cacheKey) { browser.showHistogram = false }
+                                    .padding(14)
+                            }
+                        }
                         .overlay {
-                            if !expanded { previewNavigation }
+                            if !expanded && !browser.immersive { previewNavigation }
                         }
                         .clipped()
                         .disabled(expanded)
@@ -155,8 +175,14 @@ struct ContentView: View {
         if let photo = browser.photo, let asset = browser.selectedAsset {
             PhotoCanvas(image: photo.image, imageID: asset.cacheKey, request: browser.zoomRequest, focusRequest: browser.canvasFocusRequest,
                         onZoom: { percent, fit in browser.zoomPercent = percent; browser.isFit = fit },
-                        onNavigate: browser.move, onDelete: browser.askDelete)
+                        onNavigate: browser.move, onDelete: browser.askDelete, onImmersive: browser.toggleImmersive)
                 .padding(0)
+        } else if let image = browser.rawPreview {
+            Image(decorative: image, scale: 1).resizable().scaledToFit().padding(32)
+                .overlay(alignment: .bottom) {
+                    Text("临时预览 · 正在解码 RAW 原图…").font(.caption)
+                        .padding(.horizontal, 12).padding(.vertical, 6).background(.regularMaterial, in: Capsule())
+                }
         } else if browser.isLoading {
             VStack(spacing: 14) {
                 ProgressView().controlSize(.regular)

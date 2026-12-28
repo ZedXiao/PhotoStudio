@@ -53,7 +53,7 @@ public enum PhotoSelection {
     public static func afterRemoving(_ removed: Set<URL>, from assets: [PhotoAsset], selected: URL?) -> URL? {
         let remaining = assets.filter { !removed.contains($0.id) }
         if let selected, remaining.contains(where: { $0.id == selected }) { return selected }
-        let oldIndex = assets.firstIndex { $0.id == selected } ?? 0
-        return remaining.isEmpty ? nil : remaining[min(oldIndex, remaining.count - 1)].id
+        guard let index = assets.firstIndex(where: { $0.id == selected }) else { return remaining.first?.id }
+        return assets[index...].first { !removed.contains($0.id) }?.id ?? remaining.last?.id
     }
 }

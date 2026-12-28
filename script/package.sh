@@ -29,3 +29,7 @@ echo "Packaged: $PHOTOSTUDIO_ROOT/dist/$PACKAGE_NAME.dmg"
 echo "Packaged: $PHOTOSTUDIO_ROOT/dist/$PACKAGE_NAME.zip"
 echo "Checksums: $PHOTOSTUDIO_ROOT/dist/$PACKAGE_NAME.sha256"
 echo "Local build: ad hoc signed; not Developer ID signed or notarized."
+
+if [[ "${1:-}" == "--with-update" ]]; then
+  ./script/sign_update.sh
+fi

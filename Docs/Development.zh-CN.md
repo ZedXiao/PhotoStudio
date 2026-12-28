@@ -37,7 +37,7 @@ export DEVELOPER_DIR="/path/to/Xcode.app/Contents/Developer"
 | `./script/test.sh` | 运行全部核心 XCTest |
 | `./script/test.sh --filter DecoderTests` | 仅运行解码相关测试 |
 
-构建脚本会先结束现有 PhotoStudio 进程，再重建应用包，默认使用 Debug；`--configuration release` 切换到优化构建。打包脚本复用同一个构建入口，并校验应用签名和磁盘映像。DMG 内包含应用和指向“应用程序”的快捷入口，ZIP 内直接包含应用，校验文件覆盖两种安装包。脚本使用当前机器架构，不生成通用二进制，也不执行 Developer ID 签名、公证或上传发布。
+仅构建和打包不会结束已打开的 PhotoStudio。启动模式会先结束现有进程，再重建应用包。默认使用 Debug；`--configuration release` 切换到优化构建。打包脚本复用同一个构建入口，并校验应用签名和磁盘映像。DMG 内包含应用和指向“应用程序”的快捷入口，ZIP 内直接包含应用，校验文件覆盖两种安装包。脚本使用当前机器架构，不生成通用二进制，也不执行 Developer ID 签名、公证或上传发布。
 
 图标图案源文件为 `Resources/AppIconArtwork.png`。`script/generate_icon.swift` 统一应用圆角、透明留白和阴影，输出 `Resources/AppIcon.png` 及包含 16–1024 像素表示的 `Resources/AppIcon.icns`。修改图案或脚本后，下一次构建会自动重新生成；[图标设计记录](AppIcon-Design.md) 保存最终生成提示词。
 
@@ -65,11 +65,23 @@ SwiftPM 导出两个可执行产品：`PhotoStudio` 与 `PhotoStudioProbe`。应
 
 `LibraryStore` 保存已添加目录、书签及目录偏好；`FolderTreeStore` 按需加载目录层级；`BrowserStore` 管理当前目录、选择、缩放请求、总览和删除确认。扫描会索引当前目录内的 RAW，即使它们暂时隐藏，以支持正确配对。
 
-`ImagePipeline` 将图像交给 `StandardPhotoDecoder`。普通图片通过 ImageIO 解码并应用 EXIF 方向，RAW 优先使用 Core Image，再尝试 LibRaw。完整解码队列一次处理一个任务，当前选择优先于预取；窗口状态用选择版本阻止过期结果覆盖当前照片。完整图像缓存预算为 `min(物理内存 / 8, 512 MiB)`，缩略图缓存为 64 MiB、最多两个并行任务。
+`ImagePipeline` 将图像交给 `StandardPhotoDecoder`。普通图片通过 ImageIO 解码并应用 EXIF 方向，RAW 优先使用 Core Image，再尝试 LibRaw。完整解码队列一次处理一个任务，当前选择优先于预取；窗口状态用选择版本阻止过期结果覆盖当前照片。完整图像缓存预算为 `min(物理内存 / 8, 512 MiB)`，缩略图内存缓存为 64 MiB，常规队列并行度为 2，另设单独的当前预览队列。磁盘缓存按文件版本生成键，目标为 512 MiB。主图按浏览方向预取一张，命中时等待已有任务。
 
-主图和缩略图允许使用不同解码策略：主图完整解码，缩略图可读取内嵌预览。LibRaw 实例必须在堆上创建；参见 [1.0.1 后台线程栈修复](Crash-Fix-1.0.1.md)。
+主图和缩略图允许使用不同解码策略：主图先展示可用的临时预览，然后完整解码，缩略图可读取内嵌预览。LibRaw 实例必须在堆上创建；参见 [1.0.1 后台线程栈修复](Crash-Fix-1.0.1.md)。
 
-照片保留在原路径。`DeletePlan` 仅匹配同目录、主文件名完全相同的 RAW；直接删除 RAW 时不附带其他文件。`TrashService` 调用系统废纸篓 API，并逐文件记录成功与失败。修改删除流程后，使用生成样片或独立副本复验。
+照片保留在原路径。`DeletePlan` 仅匹配同目录、主文件名完全相同的 RAW；直接删除 RAW 时不附带其他文件。`TrashService` 调用系统废纸篓 API，并逐文件记录成功与失败。主文件失败后停止处理配套 RAW。还原前核对废纸篓文件身份，保留发生冲突的条目供重试。修改删除流程后，使用生成样片或独立副本复验。
+
+## 应用内更新
+
+检查更新时，应用读取 GitHub 的最新正式发布信息。旧发布缺少清单时仅比较版本，不下载附件。发现 appcast.xml 后，Sparkle 从固定的 GitHub Releases 地址读取清单并验证签名、应用标识、构建号及兼容性，用户同意后才安装。浏览照片不会触发检查。
+
+发布者在原签名 Mac 上操作。
+
+1. 递增 Resources/Info.plist 里的短版本号和构建号，为新版本添加 Docs/releases/v版本号.html 更新说明。
+2. 执行 `./script/package.sh --with-update`。如只需对现有安装包重试签名，运行 `./script/sign_update.sh`。生成签名时 generate_appcast 使用登录钥匙串中的 app.photostudio.mac 专用密钥。校验脚本仅使用公钥。请妥善保管原密钥。
+3. 在 GitHub 创建标签为 v版本号的正式发布草稿，上传 dist/v版本号/ 中的 appcast.xml、对应的原始 ZIP、DMG 和 SHA-256 文件。清单和 ZIP 需一起发布，不能修改或重新压缩。发布为最新正式版后，再从旧客户端检查更新。
+
+打包不会上传文件。Sparkle 更新签名与 Apple Developer ID 签名和公证相互独立。公开发布前仍需考虑系统对临时签名应用的限制。
 
 ## 核心测试
 
@@ -77,7 +89,7 @@ SwiftPM 导出两个可执行产品：`PhotoStudio` 与 `PhotoStudioProbe`。应
 ./script/test.sh
 ```
 
-当前共有 18 项测试，覆盖：目录层级分离和自然排序、隐藏文件与符号链接、RAW 配对、部分删除失败、选择恢复、取消、损坏文件、EXIF 1–8 方向、元数据、图像尺寸、目录偏好、RAW 删除选择、触控板生命周期和 512 KiB 工作线程栈回归。测试会创建临时文件，无需公开 RAW 样片。
+当前共有 28 项测试，覆盖正式版本检查、直方图、标记持久化、缓存失效、撤销冲突、主文件失败保护、目录层级分离和自然排序、隐藏文件与符号链接、RAW 配对、部分删除失败、选择恢复、取消、损坏文件、EXIF 1–8 方向、元数据、图像尺寸、目录偏好、RAW 删除选择、触控板生命周期和 512 KiB 工作线程栈回归。测试会创建临时文件，无需公开 RAW 样片。
 
 ## 可选 RAW 与竖拍复验
 

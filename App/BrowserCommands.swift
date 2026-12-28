@@ -11,6 +11,7 @@ extension FocusedValues {
 struct BrowserCommands: Commands {
     @FocusedValue(\.photoBrowser) private var browser
     @Environment(\.openWindow) private var openWindow
+    @AppStorage("canvasBackground") private var background = CanvasBackground.system
     @AppStorage("showFilmstrip") private var showFilmstrip = true
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -18,6 +19,11 @@ struct BrowserCommands: Commands {
             Button("添加文件夹…") { browser?.addFolders() }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(browser == nil || browser?.deletePlan != nil)
             Divider()
             Button("刷新文件夹") { browser?.refresh() }.keyboardShortcut("r").disabled(browser?.folder == nil || browser?.deletePlan != nil)
+        }
+        CommandGroup(replacing: .undoRedo) {
+            if let browser, browser.canUndoTrash {
+                Button("撤销移到废纸篓") { browser.undoTrash() }.keyboardShortcut("z")
+            }
         }
         CommandMenu("照片") {
             Button("上一张") { browser?.move(-1) }.keyboardShortcut(.leftArrow, modifiers: []).disabled(browser?.canPrevious != true || browser?.deletePlan != nil)
@@ -34,7 +40,28 @@ struct BrowserCommands: Commands {
             Divider()
             Button("移到废纸篓…") { browser?.askDelete() }.keyboardShortcut(.delete).disabled(browser?.selectedAsset == nil || browser?.deletePlan != nil)
         }
+        CommandMenu("选片") {
+            Group {
+                ForEach(0...5, id: \.self) { rating in
+                    Button(rating == 0 ? "清除星级" : "\(rating) 星") { browser?.rate(rating) }
+                        .keyboardShortcut(KeyEquivalent(Character(String(rating))), modifiers: [])
+                }
+                Divider()
+                Button("保留") { browser?.flag(.pick) }.keyboardShortcut("p", modifiers: [])
+                Button("淘汰") { browser?.flag(.reject) }.keyboardShortcut("x", modifiers: [])
+                Button("清除标记") { browser?.flag(.none) }.keyboardShortcut("u", modifiers: [])
+            }.disabled(browser?.canReview != true)
+        }
         CommandGroup(after: .sidebar) {
+            Button(browser?.immersive == true ? "退出沉浸模式" : "沉浸模式") { browser?.toggleImmersive() }
+                .keyboardShortcut(.tab, modifiers: []).disabled(browser?.canReview != true)
+            Button(browser?.showHistogram == true ? "隐藏直方图" : "显示直方图") { browser?.showHistogram.toggle() }
+                .keyboardShortcut("h", modifiers: []).disabled(browser?.canReview != true || browser?.immersive == true)
+            Menu("预览背景") {
+                Picker("预览背景", selection: $background) {
+                    ForEach(CanvasBackground.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.inline)
+            }
             Button(showFilmstrip ? "隐藏缩略图栏" : "显示缩略图栏") { showFilmstrip.toggle() }
                 .keyboardShortcut("t", modifiers: [.command, .option])
         }

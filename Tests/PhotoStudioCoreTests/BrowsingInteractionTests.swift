@@ -2,6 +2,19 @@ import XCTest
 @testable import PhotoStudioCore
 
 final class BrowsingInteractionTests: XCTestCase {
+    func testPhotoReviewSurvivesRestartAndSeparatesVersions() throws {
+        let suite = "PhotoStudio.reviews.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let url = URL.temporaryDirectory.appendingPathComponent("review.jpg")
+        let asset = PhotoAsset(url: url, byteSize: 42)
+        let mark = PhotoReview(stars: 4, flag: .pick)
+        mark.save(asset, to: defaults)
+        XCTAssertEqual(PhotoReview.read(asset, from: try XCTUnwrap(UserDefaults(suiteName: suite))), mark)
+        XCTAssertEqual(PhotoReview.read(PhotoAsset(url: url, byteSize: 43), from: defaults), PhotoReview())
+        PhotoReview().save(asset, to: defaults)
+        XCTAssertEqual(PhotoReview.read(asset, from: defaults), PhotoReview())
+    }
     func testRawDeletionPreferenceSurvivesRecreationAndCanBeTurnedOff() throws {
         let suite = "PhotoStudio.preferences.tests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -37,7 +37,7 @@ export DEVELOPER_DIR="/path/to/Xcode.app/Contents/Developer"
 | `./script/test.sh` | Run all core XCTest cases |
 | `./script/test.sh --filter DecoderTests` | Run decoding tests only |
 
-The build script stops existing PhotoStudio processes before recreating the bundle. Debug is the default; `--configuration release` selects an optimized build. Packaging reuses that entry point and verifies the application signature and disk image. The DMG contains the app and an Applications shortcut, the ZIP contains the app directly, and the checksum file covers both packages. Scripts target the current machine architecture and do not create a universal binary, perform Developer ID signing or notarization, or upload a release.
+Build-only and packaging leave running instances open. Launch modes stop existing PhotoStudio processes before rebuilding. Debug is the default; `--configuration release` selects an optimized build. Packaging reuses that entry point and verifies the application signature and disk image. The DMG contains the app and an Applications shortcut, the ZIP contains the app directly, and the checksum file covers both packages. Scripts target the current machine architecture and do not create a universal binary, perform Developer ID signing or notarization, or upload a release.
 
 The icon artwork source is `Resources/AppIconArtwork.png`. `script/generate_icon.swift` applies consistent rounded corners, transparent margins, and a shadow, then writes `Resources/AppIcon.png` and `Resources/AppIcon.icns` with 16–1024 pixel representations. Editing the artwork or generator automatically regenerates the icon on the next build. The [icon design record](AppIcon-Design.md) preserves the final generation prompt.
 
@@ -65,11 +65,21 @@ SwiftPM exports two executable products: `PhotoStudio` and `PhotoStudioProbe`. T
 
 `LibraryStore` persists folders, bookmarks, and per-directory preferences. `FolderTreeStore` loads directory levels on demand. `BrowserStore` manages the current directory, selection, zoom requests, overview, and deletion confirmation. Scanning indexes RAW files even when hidden so companion matching still works.
 
-`ImagePipeline` sends images to `StandardPhotoDecoder`. Regular images use ImageIO with EXIF orientation normalization; RAW uses Core Image first, then LibRaw. Full decoding is serial, with selected photos prioritized over prefetching. Selection revisions prevent stale results from replacing the current photo. The full-image cache budget is `min(physical memory / 8, 512 MiB)`; thumbnails have a 64 MiB cache and at most two concurrent tasks.
+`ImagePipeline` sends images to `StandardPhotoDecoder`. Regular images use ImageIO with EXIF orientation normalization; RAW uses Core Image first, then LibRaw. Full decoding is serial, with selected photos prioritized over prefetching. Selection revisions prevent stale results from replacing the current photo. The full-image cache budget is `min(physical memory / 8, 512 MiB)`; thumbnails use a 64 MiB memory cache, a 512 MiB disk target, two ordinary workers and a dedicated preview worker. Navigation reuses one directional prefetch.
 
-Main images and thumbnails may use different decoding strategies: main previews fully decode the image, while thumbnails may use embedded previews. LibRaw instances must be heap allocated; see the [1.0.1 worker-stack fix](Crash-Fix-1.0.1.md) in Chinese.
+Main images and thumbnails may use different decoding strategies: a temporary preview may precede the full decode, while thumbnails may use embedded previews. LibRaw instances must be heap allocated; see the [1.0.1 worker-stack fix](Crash-Fix-1.0.1.md) in Chinese.
 
-Photos remain at their original paths. `DeletePlan` matches companion RAW files only when the directory and filename stem match exactly. Directly deleting RAW does not include other files. `TrashService` uses the system Trash API and records successes and failures per file. Verify deletion changes with generated fixtures or separate copies.
+Photos remain at their original paths. `DeletePlan` matches companion RAW files only when the directory and filename stem match exactly. Directly deleting RAW does not include other files. `TrashService` uses the system Trash API and records successes and failures per file. Primary failure stops companion removal. Undo verifies file identity and keeps failed entries for retry. Verify deletion changes with generated fixtures or separate copies.
+
+## In-app updates
+
+A manual check queries the latest public GitHub release. The app handles older feedless tags without downloading their assets. Sparkle uses a fixed GitHub Releases feed URL, validates the feed signature and bundle identity, compares builds and verifies the archive before extraction.
+
+1. Increase both version fields in Resources/Info.plist. Add release notes in Docs/releases/vVERSION.html.
+2. Run `./script/package.sh --with-update` on the original signing Mac. For an existing package use `./script/sign_update.sh`. Only generate_appcast needs the app.photostudio.mac signing key from the login keychain. Verification uses the public key. Retain the original signing key.
+3. Create a GitHub release draft tagged vVERSION. Attach the unchanged appcast.xml and ZIP from dist/vVERSION/ with the DMG and checksums. Publish them together as the latest stable release and check from a previous build.
+
+Packaging is local. Sparkle signatures are independent of Developer ID signing and notarization.
 
 ## Core tests
 
@@ -77,7 +87,7 @@ Photos remain at their original paths. `DeletePlan` matches companion RAW files 
 ./script/test.sh
 ```
 
-The current 18 tests cover independent directory levels and natural sorting, hidden files and symlinks, RAW pairing, partial deletion failures, selection recovery, cancellation, corrupt files, EXIF orientations 1–8, metadata, image dimensions, directory preferences, RAW deletion preferences, trackpad lifecycles, and a 512 KiB worker-stack regression. Tests create temporary files and require no public RAW samples.
+The current 28 tests cover release discovery, histograms, review persistence, disk caching, restore conflicts, primary file failures, independent directory levels and natural sorting, hidden files and symlinks, RAW pairing, partial deletion failures, selection recovery, cancellation, corrupt files, EXIF orientations 1–8, metadata, image dimensions, directory preferences, RAW deletion preferences, trackpad lifecycles, and a 512 KiB worker-stack regression. Tests create temporary files and require no public RAW samples.
 
 ## Optional RAW and portrait validation
 

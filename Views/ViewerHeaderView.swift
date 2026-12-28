@@ -19,6 +19,14 @@ struct ViewerHeaderView: View {
                 Text(browser.directoryName ?? "").font(.system(size: 13, weight: .medium))
             }
             Spacer(minLength: 12)
+            if browser.selectedAsset != nil {
+                ReviewControls(browser: browser)
+                Button { browser.showHistogram.toggle() } label: {
+                    Image(systemName: "chart.bar.fill")
+                        .foregroundStyle(browser.showHistogram ? Color.accentColor : .secondary)
+                }
+                .buttonStyle(.plain).help("直方图 (H)").accessibilityLabel("直方图")
+            }
             Toggle("包含 RAW", isOn: Binding(get: { browser.includeRaw }, set: browser.setIncludeRaw))
                 .toggleStyle(.switch).controlSize(.small)
                 .help("将当前文件夹内的 RAW 文件作为独立照片加入浏览")

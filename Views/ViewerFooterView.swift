@@ -31,6 +31,7 @@ struct ViewerFooterView: View {
                     Spacer()
                     if browser.isScanning { ProgressView().controlSize(.mini) }
                 }
+                ThumbnailSizeSlider().controlSize(.small)
                 if !browser.snapshot.warnings.isEmpty {
                     Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
                         .help(browser.snapshot.warnings.joined(separator: "\n"))

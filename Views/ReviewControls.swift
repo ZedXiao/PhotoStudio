@@ -1,0 +1,79 @@
+import SwiftUI
+import PhotoStudioCore
+
+enum CanvasBackground: String, CaseIterable {
+    case system = "跟随系统", black = "纯黑", dark = "深灰", gray = "中性灰", white = "白色"
+    var color: Color {
+        switch self {
+        case .system: .clear
+        case .black: .black
+        case .dark: Color(white: 0.12)
+        case .gray: Color(white: 0.5)
+        case .white: .white
+        }
+    }
+}
+
+struct ReviewControls: View {
+    let browser: BrowserStore
+
+    var body: some View {
+        let mark = browser.review
+        HStack(spacing: 2) {
+            ForEach(1...5, id: \.self) { star in
+                Button { browser.rate(mark.stars == star ? 0 : star) } label: {
+                    Image(systemName: star <= mark.stars ? "star.fill" : "star")
+                        .foregroundStyle(star <= mark.stars ? Color.orange : .secondary)
+                        .frame(width: 17, height: 26)
+                }
+                .help("评为 \(star) 星，再点一次清除").accessibilityLabel("\(star) 星")
+            }
+            Divider().frame(height: 14).padding(.horizontal, 6)
+            Button { browser.flag(mark.flag == .pick ? .none : .pick) } label: {
+                Image(systemName: mark.flag == .pick ? "checkmark.circle.fill" : "checkmark.circle")
+                    .foregroundStyle(mark.flag == .pick ? Color.green : .secondary)
+                    .frame(width: 22, height: 26)
+            }.help("保留 (P)").accessibilityLabel("保留")
+            Button { browser.flag(mark.flag == .reject ? .none : .reject) } label: {
+                Image(systemName: mark.flag == .reject ? "xmark.circle.fill" : "xmark.circle")
+                    .foregroundStyle(mark.flag == .reject ? Color.red : .secondary)
+                    .frame(width: 22, height: 26)
+            }.help("标记淘汰 (X)，不会删除文件").accessibilityLabel("淘汰")
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct ReviewBadge: View {
+    let mark: PhotoReview
+    var body: some View {
+        if mark != PhotoReview() {
+            HStack(spacing: 3) {
+                if mark.flag != .none {
+                    Image(systemName: mark.flag == .pick ? "checkmark.circle.fill" : "xmark.circle.fill")
+                        .foregroundStyle(mark.flag == .pick ? .green : .red)
+                }
+                if mark.stars > 0 {
+                    Text("\(mark.stars)")
+                    Image(systemName: "star.fill").foregroundStyle(.yellow)
+                }
+            }
+            .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
+            .padding(.horizontal, 5).padding(.vertical, 3)
+            .background(.black.opacity(0.72), in: Capsule())
+            .padding(5)
+        }
+    }
+}
+
+struct ThumbnailSizeSlider: View {
+    @AppStorage("thumbnailSize") private var size = 100.0
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "photo").font(.system(size: 10))
+            Slider(value: $size, in: 76...160).frame(width: 100)
+                .accessibilityLabel("缩略图大小")
+            Image(systemName: "photo").font(.system(size: 15))
+        }.foregroundStyle(.secondary).help("调整胶片条和总览的缩略图大小")
+    }
+}

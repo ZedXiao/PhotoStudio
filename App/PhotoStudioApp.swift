@@ -9,11 +9,15 @@ struct PhotoStudioApp: App {
         WindowGroup("PhotoStudio", id: "main") {
             ContentView()
         }
+        .defaultAppStorage(LibraryStore.shared.defaults)
         .defaultSize(width: 1280, height: 820)
         .windowToolbarStyle(.unified)
-        .commands { BrowserCommands() }
+        .commands {
+            BrowserCommands()
+            CommandGroup(after: .appInfo) { CheckForUpdatesButton() }
+        }
 
-        Settings { GeneralSettingsView() }
+        Settings { GeneralSettingsView() }.defaultAppStorage(LibraryStore.shared.defaults)
         Window("RAW 相机兼容", id: "compatibility") {
             CameraSupportView()
         }
@@ -33,6 +37,7 @@ final class OpenRequests {
 @MainActor
 final class PhotoStudioDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        _ = AppUpdater.shared
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         let args = ProcessInfo.processInfo.arguments

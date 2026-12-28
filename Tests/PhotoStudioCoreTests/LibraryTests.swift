@@ -66,6 +66,40 @@ final class LibraryTests: XCTestCase {
         _ = TrashService.execute(plan, includeRaw: false) { jpegOnly.append($0) }
         XCTAssertEqual(jpegOnly, [assets[0].id])
     }
+    func testPrimaryFailureLeavesCompanionsUntouched() throws {
+        let assets = try ["a.jpg", "a.ARW"].map { PhotoAsset(url: try file($0)) }
+        let plan = DeletePlan(primary: assets[0], allAssets: assets)
+        var attempts: [URL] = []
+        let result = TrashService.execute(plan, includeRaw: true) { url in
+            attempts.append(url)
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        XCTAssertEqual(attempts, [assets[0].url])
+        XCTAssertTrue(result.trashed.isEmpty)
+        XCTAssertEqual(result.failures.count, 1)
+    }
+    func testUndoPreservesConflictsAndCanRetryOnlyFailures() throws {
+        let assets = try ["a.jpg", "a.ARW"].map { PhotoAsset(url: try file($0)) }
+        let plan = DeletePlan(primary: assets[0], allAssets: assets)
+        let result = TrashService.move(plan, includeRaw: true) { url in
+            let trash = url.appendingPathExtension("moved")
+            try FileManager.default.moveItem(at: url, to: trash)
+            return trash
+        }
+        try Data([12]).write(to: assets[0].url)
+        let retry = TrashService.restore(result.entries)
+        XCTAssertEqual(retry.pending.map(\.original), [assets[0].url])
+        XCTAssertEqual(try Data(contentsOf: assets[0].url), Data([12]))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: assets[1].url.path))
+        try FileManager.default.removeItem(at: assets[0].url)
+        XCTAssertTrue(TrashService.restore(retry.pending).failures.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: assets[0].url), Data([0x42]))
+    }
+    func testHidingMultipleRawFilesSelectsNearestFollowingPhoto() throws {
+        let assets = try ["1.jpg", "1.ARW", "2.ARW", "3.jpg", "4.jpg"].map { PhotoAsset(url: try file($0)) }
+        let removed = Set(assets.filter(\.isRaw).map(\.id))
+        XCTAssertEqual(PhotoSelection.afterRemoving(removed, from: assets, selected: assets[2].id), assets[3].id)
+    }
     func testSelectionAfterDeletingMiddleLastAndAll() throws {
         let assets = try ["1.jpg", "2.jpg", "3.jpg"].map { PhotoAsset(url: try file($0)) }
         XCTAssertEqual(PhotoSelection.afterRemoving([assets[1].id], from: assets, selected: assets[1].id), assets[2].id)
