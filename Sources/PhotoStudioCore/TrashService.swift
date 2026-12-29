@@ -3,16 +3,23 @@ import Foundation
 public struct DeletePlan: Identifiable, Sendable {
     public let id = UUID()
     public let primary: PhotoAsset
+    public let additional: [PhotoAsset]
     public let companions: [PhotoAsset]
     public init(primary: PhotoAsset, allAssets: [PhotoAsset]) {
         self.primary = primary
+        additional = []
         self.companions = primary.isRaw ? [] : allAssets.filter {
             $0.isRaw && $0.stem == primary.stem &&
             $0.url.deletingLastPathComponent() == primary.url.deletingLastPathComponent()
         }
     }
+    public init(primary: PhotoAsset, additional: [PhotoAsset]) {
+        self.primary = primary
+        self.additional = additional
+        companions = []
+    }
     public func targets(includeRaw: Bool) -> [PhotoAsset] {
-        [primary] + (includeRaw ? companions : [])
+        [primary] + additional + (includeRaw ? companions : [])
     }
 }
 
@@ -56,7 +63,7 @@ public struct TrashResult: Sendable {
 
 public enum TrashService {
     public static func execute(_ plan: DeletePlan, includeRaw: Bool) -> TrashResult {
-        move(plan, includeRaw: includeRaw) { url in
+        move(plan, includeRaw: includeRaw, validate: true) { url in
             var destination: NSURL?
             try FileManager.default.trashItem(at: url, resultingItemURL: &destination)
             return destination as URL?
@@ -71,17 +78,18 @@ public enum TrashService {
         }
     }
 
-    static func move(_ plan: DeletePlan, includeRaw: Bool, trash: (URL) throws -> URL?) -> TrashResult {
+    static func move(_ plan: DeletePlan, includeRaw: Bool, validate: Bool = false, trash: (URL) throws -> URL?) -> TrashResult {
         var result = TrashResult()
         for asset in plan.targets(includeRaw: includeRaw) {
             do {
+                if validate { try asset.validateSource() }
                 if let destination = try trash(asset.url) {
                     result.entries.append(TrashEntry(original: asset.url, destination: destination))
                 }
                 result.trashed.insert(asset.id)
             } catch {
                 result.failures.append(TrashFailure(name: asset.name, reason: error.localizedDescription))
-                if asset.id == plan.primary.id { break }
+                if plan.additional.isEmpty && asset.id == plan.primary.id { break }
             }
         }
         return result

@@ -2,15 +2,15 @@
 
 [简体中文首页](../README.md) · [English home](../README.en.md)
 
-当前版本为 **1.3.0（构建 12）**。下表中的中英文指南描述当前实现；历史验收记录保留当时版本的行为和验证范围，部分行为已被后续版本替代。
+当前版本为 **1.4.0（构建 13）**。下表中的中英文指南描述当前实现；历史验收记录保留当时版本的行为和验证范围，部分行为已被后续版本替代。
 
-The current version is **1.3.0 (build 12)**. The guides below describe the current implementation in both languages. Historical records describe their original versions and verification scope; later versions supersede some behavior.
+The current version is **1.4.0 (build 13)**. The guides below describe the current implementation in both languages. Historical records describe their original versions and verification scope; later versions supersede some behavior.
 
 ## 指南 / Guides
 
 | 内容 / Topic | 简体中文 | English |
 | --- | --- | --- |
-| 最新发布与签名说明 / Latest release and signing notice | [v1.3.0 双语发布说明](releases/v1.3.0.md) | [v1.3.0 bilingual release notes](releases/v1.3.0.md) |
+| 最新发布与签名说明 / Latest release and signing notice | [v1.4.0 双语发布说明](releases/v1.4.0.md) | [v1.4.0 bilingual release notes](releases/v1.4.0.md) |
 | 功能、安装、使用与快捷键 / Features, setup, usage, shortcuts | [README](../README.md) | [README](../README.en.md) |
 | 构建、架构、调试、测试、贡献 / Build, architecture, debugging, tests, contributions | [开发指南](Development.zh-CN.md) | [Development guide](Development.en.md) |
 | 版本变化 / Version history | [更新日志](CHANGELOG.md) | [Changelog](CHANGELOG.en.md) |

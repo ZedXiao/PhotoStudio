@@ -24,23 +24,211 @@ final class BrowserStore {
     var galleryExpanded = false
     var immersive = false
     var showHistogram = false
-    var canReview: Bool { selectedAsset != nil && deletePlan == nil && !isDeleting }
+    var canReview: Bool { selectedAsset != nil && deletePlan == nil && !busy }
     var review: PhotoReview { selectedAsset.map { library.review(for: $0) } ?? PhotoReview() }
 
-    func rate(_ stars: Int) {
-        guard canReview, let asset = selectedAsset, (0...5).contains(stars) else { return }
-        var mark = review
-        mark.stars = stars
-        library.setReview(mark, for: asset)
+    var showInfo = false
+    private(set) var filter = PhotoFilter()
+    private(set) var batch = BatchSelection()
+    private(set) var reference: (asset: PhotoAsset, photo: DecodedPhoto)?
+    private(set) var report: AnalysisReport?
+    private(set) var analysisProgress: Int?
+    private(set) var analysisTotal = 0
+    @ObservationIgnored private var analysisTask: Task<Void, Never>?
+    @ObservationIgnored private var analysisID = UUID()
+    private(set) var transfer: PhotoTransfer?
+    var busy: Bool { isDeleting || transfer != nil }
+    var selectedPhotos: [PhotoAsset] {
+        if batch.ids.count <= 1 { return selectedAsset.map { [$0] } ?? [] }
+        return visible.filter { batch.ids.contains($0.id) }
     }
-    func flag(_ flag: PhotoReview.Flag) {
-        guard canReview, let asset = selectedAsset else { return }
-        var mark = review
-        mark.flag = flag
-        library.setReview(mark, for: asset)
+    func selectThumbnail(_ id: URL) {
+        guard canReview, let index = positions[id] else { return }
+        if reference != nil {
+            if id == reference?.asset.id { swapComparison() }
+            else { select(id) }
+            return
+        }
+        let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+        let next = batch.click(index, in: visible, focus: selection,
+                               extend: flags.contains(.shift), toggle: flags.contains(.command))
+        select(next, preservingBatch: true)
+    }
+    func selectAll() {
+        guard canReview, reference == nil, !immersive else { return }
+        batch.selectAll(visible)
+    }
+    func clearBatch() { batch.reset(selection) }
+    private func editReviews(_ edit: (inout PhotoReview) -> Void) {
+        guard canReview else { return }
+        var excluded = Set<URL>()
+        for asset in selectedPhotos {
+            var mark = library.review(for: asset)
+            edit(&mark)
+            library.setReview(mark, for: asset)
+            if filter.usesReviews && !filter.matches(asset, review: mark, advice: report?.photos[asset.id]) {
+                excluded.insert(asset.id)
+            }
+        }
+        // Only edited photos can stop matching. Avoid rereading every other review.
+        if !excluded.isEmpty {
+            let next = PhotoSelection.afterRemoving(excluded, from: visible, selected: selection)
+            visible.removeAll { excluded.contains($0.id) }
+            resolveSelection(next)
+        }
+    }
+    func rate(_ stars: Int) {
+        guard (0...5).contains(stars) else { return }
+        editReviews { $0.stars = stars }
+    }
+    func flag(_ flag: PhotoReview.Flag) { editReviews { $0.flag = flag } }
+
+    func applyFilter(_ value: PhotoFilter) {
+        guard !busy, deletePlan == nil else { return }
+        filter = value
+        if value.format == .raw, !includeRaw, let directory {
+            library.setIncludeRaw(true, for: directory)
+            resetAnalysis()
+        }
+        rebuildVisible()
+    }
+    private func rebuildVisible(preferred: URL? = nil, force: Bool = false) {
+        let old = visible
+        let oldIndex = selectedIndex
+        let assets = snapshot.visible(includeRaw: includeRaw)
+        visible = filter == PhotoFilter() ? assets : assets.filter {
+            filter.matches($0, review: library.review(for: $0), advice: report?.photos[$0.id])
+        }
+        let desired = preferred ?? selection
+        var next = desired.flatMap { positions[$0] == nil ? nil : $0 }
+        if next == nil, let oldIndex {
+            next = old[oldIndex...].first { positions[$0.id] != nil }?.id ?? visible.last?.id
+        }
+        resolveSelection(next ?? visible.first?.id, force: force)
+    }
+    private func resolveSelection(_ candidate: URL?, force: Bool = false) {
+        var next = candidate
+        if let reference {
+            if positions[reference.asset.id] == nil || visible.count < 2 { self.reference = nil }
+            else if next == reference.asset.id { next = visible.first { $0.id != reference.asset.id }?.id }
+        }
+        let unchanged = selection == next && !force
+        select(next, force: force)
+        if unchanged, let photo { prefetchNeighbor(after: photo) }
+    }
+
+    var canCompare: Bool {
+        canReview && (reference != nil || (visible.count > 1 && photo != nil && batch.ids.count <= 2))
+    }
+    func toggleComparison() {
+        guard canCompare, let asset = selectedAsset else { return }
+        if reference != nil { reference = nil; requestZoom(.fit); return }
+        guard let photo, let other = batch.ids.first(where: { $0 != asset.id }) ?? neighbor(1) ?? neighbor(-1) else { return }
+        galleryExpanded = false
+        reference = (asset, photo)
+        select(other)
+    }
+    func swapComparison() {
+        guard canReview, let old = reference, let asset = selectedAsset, let photo else { return }
+        reference = (asset, photo)
+        select(old.asset.id)
+    }
+    private func neighbor(_ offset: Int) -> URL? {
+        guard offset != 0, let index = selectedIndex else { return nil }
+        var target = index + offset
+        if visible.indices.contains(target), visible[target].id == reference?.asset.id { target += offset }
+        return visible.indices.contains(target) ? visible[target].id : nil
+    }
+
+    func analyze() {
+        guard !busy, !isScanning, deletePlan == nil, analysisProgress == nil else { return }
+        let assets = snapshot.visible(includeRaw: includeRaw)
+        guard !assets.isEmpty else { return }
+        analysisProgress = 0
+        analysisTotal = assets.count
+        let id = UUID()
+        analysisID = id
+        analysisTask = Task { [weak self] in
+            let job = Task.detached(priority: .utility) { [weak self] in
+                try await PhotoAnalysis.analyze(assets, thumbnail: { await ImagePipeline.shared.thumbnail($0) },
+                                                progress: { [weak self] done in await self?.updateProgress(id, done) })
+            }
+            let result = try? await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+            guard let self, self.analysisID == id else { return }
+            self.analysisProgress = nil
+            self.analysisTask = nil
+            if let result {
+                self.report = result
+                if self.filter.group != nil || self.filter.suggestion != .all {
+                    self.filter.group = nil
+                    self.rebuildVisible()
+                }
+            }
+        }
+    }
+    private func updateProgress(_ id: UUID, _ done: Int) {
+        if id == analysisID { analysisProgress = done }
+    }
+    func cancelAnalysis() {
+        analysisID = UUID()
+        analysisTask?.cancel()
+        analysisTask = nil
+        analysisProgress = nil
+    }
+    private func resetAnalysis() {
+        cancelAnalysis()
+        report = nil
+        filter.group = nil
+        filter.suggestion = .all
+    }
+    func clearAnalysis() {
+        guard !busy, deletePlan == nil else { return }
+        resetAnalysis()
+        rebuildVisible()
+    }
+    private func resetFolder() {
+        filter = PhotoFilter()
+        reference = nil
+        resetAnalysis()
+        snapshot = FolderSnapshot(assets: [])
+        visible = []
+        select(nil)
+    }
+
+    func transferSelection(_ mode: PhotoTransfer) {
+        guard canReview, !isScanning else { return }
+        let assets = selectedPhotos
+        let panel = NSOpenPanel()
+        panel.title = "将选中的 \(assets.count) 张照片\(mode.rawValue)到…"
+        panel.message = "仅处理选中的原文件，跳过已有同名文件。" + (mode == .move ? "移动后原目录将不再保留这些文件，此操作无法通过 ⌘Z 撤销。" : "")
+        panel.prompt = "\(mode.rawValue) \(assets.count) 张"
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let destination = panel.url, assets == selectedPhotos else { return }
+        transfer = mode
+        if mode == .move { cancelAnalysis() }
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { mode.execute(assets, to: destination) }.value
+            transfer = nil
+            if mode == .move && !result.completed.isEmpty {
+                for asset in result.completed {
+                    let moved = PhotoAsset(url: destination.appendingPathComponent(asset.name),
+                                           byteSize: asset.byteSize, modifiedAt: asset.modifiedAt)
+                    library.setReview(library.review(for: asset), for: moved)
+                }
+                ImagePipeline.shared.invalidate(result.completed)
+                refresh()
+            }
+            if !result.failures.isEmpty {
+                alert = BrowserAlert(title: "已\(mode.rawValue) \(result.completed.count) 张，跳过 \(result.failures.count) 张",
+                                     message: result.failures.prefix(8).map { "\($0.name)：\($0.reason)" }.joined(separator: "\n"))
+            }
+        }
     }
     func toggleImmersive() {
         guard canReview || immersive, deletePlan == nil else { return }
+        clearBatch()
         galleryExpanded = false
         immersive.toggle()
         canvasFocusRequest = UUID()
@@ -56,7 +244,7 @@ final class BrowserStore {
     private var positions: [URL: Int] = [:]
     private(set) var rawPreview: CGImage?
     private(set) var lastTrash: [TrashEntry] = []
-    var canUndoTrash: Bool { !lastTrash.isEmpty && !isDeleting && !isScanning && deletePlan == nil }
+    var canUndoTrash: Bool { !lastTrash.isEmpty && !busy && !isScanning && deletePlan == nil }
     private(set) var selection: URL?
     private(set) var photo: DecodedPhoto?
     private(set) var isScanning = false
@@ -88,8 +276,8 @@ final class BrowserStore {
     var selectedAsset: PhotoAsset? { selectedIndex.map { visible[$0] } }
     var selectedIndex: Int? { selection.flatMap { positions[$0] } }
     var rawCount: Int { snapshot.assets.filter(\.isRaw).count }
-    var canPrevious: Bool { (selectedIndex ?? 0) > 0 && !isDeleting }
-    var canNext: Bool { selectedIndex.map { $0 < visible.count - 1 } == true && !isDeleting }
+    var canPrevious: Bool { neighbor(-1) != nil && !busy }
+    var canNext: Bool { neighbor(1) != nil && !busy }
     var includeRaw: Bool { directory.map { library.settings(for: $0).includeRaw } ?? false }
 
     init(library: LibraryStore? = nil) { self.library = library ?? .shared }
@@ -105,21 +293,21 @@ final class BrowserStore {
         chooseDirectory(library.folder(id).map { FolderLocation(rootID: $0.id, url: $0.url) })
     }
     func chooseDirectory(_ location: FolderLocation?) {
-        guard !isDeleting, deletePlan == nil, self.location != location || scanError != nil else { return }
+        guard !busy, deletePlan == nil, self.location != location || scanError != nil else { return }
         folderID = location?.rootID; directory = location?.url
         library.lastFolderID = folderID; library.lastDirectoryPath = directory?.path
-        snapshot = FolderSnapshot(assets: []); visible = []; select(nil)
+        resetFolder()
         refresh()
     }
     func addFolders() {
-        guard !isDeleting, deletePlan == nil else { return }
+        guard !busy, deletePlan == nil else { return }
         let panel = NSOpenPanel()
         panel.title = "添加照片文件夹"; panel.prompt = "添加文件夹"
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = true
         if panel.runModal() == .OK { openURLs(panel.urls) }
     }
     func openImage() {
-        guard !isDeleting, deletePlan == nil else { return }
+        guard !busy, deletePlan == nil else { return }
         let panel = NSOpenPanel()
         panel.title = "打开照片"; panel.prompt = "打开"
         panel.canChooseDirectories = false; panel.canChooseFiles = true
@@ -127,7 +315,7 @@ final class BrowserStore {
         if panel.runModal() == .OK { openURLs(panel.urls) }
     }
     func openURLs(_ urls: [URL]) {
-        guard !isDeleting, deletePlan == nil else { return }
+        guard !busy, deletePlan == nil else { return }
         var target: (FolderEntry, URL, URL?)?
         for url in urls where url.isFileURL {
             var isDirectory: ObjCBool = false
@@ -148,7 +336,7 @@ final class BrowserStore {
         guard let target else { return }
         folderID = target.0.id; directory = target.1
         library.lastFolderID = folderID; library.lastDirectoryPath = directory?.path
-        snapshot = FolderSnapshot(assets: []); visible = []; select(nil)
+        resetFolder()
         refresh(preferred: target.2)
     }
     private func expandAncestors(of directory: URL, root: FolderEntry) {
@@ -160,10 +348,11 @@ final class BrowserStore {
         }
     }
     func refresh(preferred: URL? = nil) {
-        guard !isDeleting, deletePlan == nil else { return }
+        guard !busy, deletePlan == nil else { return }
         scanTask?.cancel(); scanToken.cancel(); scanToken = DecodeCancellation()
         let revision = UUID(); scanRevision = revision
         guard let directory else { isScanning = false; scanError = nil; return }
+        cancelAnalysis()
         isScanning = true; scanError = nil
         let token = scanToken
         scanTask = Task { [weak self] in
@@ -172,57 +361,55 @@ final class BrowserStore {
                     try FolderScanner.scan(directory, cancelled: { token.isCancelled })
                 }.value
                 guard let self, !token.isCancelled, self.scanRevision == revision else { return }
-                let previousKey = self.selectedAsset?.cacheKey
+                let previous = self.selectedAsset
+                if result.assets != self.snapshot.assets {
+                    self.resetAnalysis()
+                    self.reference = nil
+                }
                 self.snapshot = result
                 self.tree.update(directory, children: result.subdirectories)
-                self.visible = result.visible(includeRaw: self.includeRaw)
                 self.isScanning = false
-                let index = (preferred ?? self.selection).flatMap { self.positions[$0] } ?? 0
-                let next = self.visible.isEmpty ? nil : self.visible[index]
-                self.select(next?.id, force: self.photo == nil || next?.cacheKey != previousKey)
+                let changed = previous.map { !result.assets.contains($0) } ?? false
+                self.rebuildVisible(preferred: preferred, force: self.photo == nil || changed)
             } catch is CancellationError {} catch {
                 guard let self, self.scanRevision == revision else { return }
                 self.isScanning = false
                 self.scanError = "无法读取这个文件夹。它可能已移动、磁盘未连接，或没有访问权限。\n\(error.localizedDescription)"
-                self.snapshot = FolderSnapshot(assets: []); self.visible = []; self.select(nil)
+                self.resetFolder()
             }
         }
     }
     func setIncludeRaw(_ value: Bool) {
-        guard let directory, !isDeleting, deletePlan == nil else { return }
-        let oldVisible = visible
+        guard let directory, !busy, deletePlan == nil else { return }
         let previous = selectedAsset
         library.setIncludeRaw(value, for: directory)
-        visible = snapshot.visible(includeRaw: value)
-        if let selection, positions[selection] != nil {
-            if let photo { prefetchNeighbor(after: photo) }
-            return
+        if !value && filter.format == .raw { filter.format = .all }
+        resetAnalysis()
+        let paired = previous.flatMap { asset in
+            !value && asset.isRaw ? snapshot.assets.first { !$0.isRaw && $0.stem == asset.stem } : nil
         }
-        if let previous, previous.isRaw,
-           let paired = visible.first(where: { $0.stem == previous.stem && !$0.isRaw }) {
-            select(paired.id)
-        } else {
-            let removed = Set(oldVisible.lazy.filter(\.isRaw).map(\.id))
-            select(PhotoSelection.afterRemoving(removed, from: oldVisible, selected: selection) ?? visible.first?.id)
-        }
+        rebuildVisible(preferred: paired?.id)
     }
     func relocateFolder() {
-        guard let folderID else { return }
+        guard let folderID, !busy, deletePlan == nil else { return }
         let panel = NSOpenPanel()
         panel.title = "重新选择照片文件夹"; panel.canChooseDirectories = true; panel.canChooseFiles = false
         if panel.runModal() == .OK, let url = panel.url {
+            resetFolder()
             library.replace(folderID, with: url)
             directory = url.standardizedFileURL; library.lastDirectoryPath = directory?.path
             library.setExpanded(true, for: url); refresh()
         }
     }
     func removeFolder(_ id: UUID) {
-        guard !isDeleting, deletePlan == nil else { return }
+        guard !busy, deletePlan == nil else { return }
         library.remove(id)
         if folderID == id { chooseFolder(library.folders.first?.id) }
     }
-    func select(_ url: URL?, force: Bool = false) {
-        guard !isDeleting, deletePlan == nil, url != selection || force else { return }
+    func select(_ url: URL?, force: Bool = false, preservingBatch: Bool = false) {
+        guard !busy, deletePlan == nil else { return }
+        if !preservingBatch { batch.reset(url) }
+        guard url != selection || force else { return }
         let asset = url.flatMap { positions[$0] }.map { visible[$0] }
         if let old = selectedIndex, let next = url.flatMap({ positions[$0] }), old != next {
             direction = next < old ? -1 : 1
@@ -302,6 +489,7 @@ final class BrowserStore {
         cancelPrefetch()
         prefetchToken = DecodeCancellation()
         guard result.byteCost < ImagePipeline.shared.cacheBudget / 2,
+              result.byteCost * 2 + (reference?.photo.byteCost ?? 0) <= ImagePipeline.shared.cacheBudget,
               let index = selectedIndex, visible.indices.contains(index + direction) else { return }
         let next = visible[index + direction], token = prefetchToken
         guard ImagePipeline.shared.cachedPhoto(next) == nil else { return }
@@ -311,46 +499,52 @@ final class BrowserStore {
         }
     }
     func move(_ offset: Int) {
-        guard !isDeleting, deletePlan == nil, let index = selectedIndex else { return }
-        let target = index + offset
-        guard visible.indices.contains(target) else { return }
-        select(visible[target].id)
+        guard !busy, deletePlan == nil, let target = neighbor(offset) else { return }
+        select(target)
     }
     func requestZoom(_ command: ZoomCommand) {
         guard deletePlan == nil else { return }
         zoomRequest = ZoomRequest(command: command)
     }
     func askDelete() {
-        guard !isDeleting, deletePlan == nil, let asset = selectedAsset else { return }
+        guard !busy, deletePlan == nil, let asset = selectedAsset else { return }
         scanTask?.cancel(); scanToken.cancel(); scanRevision = UUID(); isScanning = false
-        deletePlan = DeletePlan(primary: asset, allAssets: snapshot.assets)
+        if batch.ids.count > 1 {
+            deletePlan = DeletePlan(primary: asset, additional: selectedPhotos.filter { $0.id != asset.id })
+        } else {
+            deletePlan = DeletePlan(primary: asset, allAssets: snapshot.assets)
+        }
     }
     func performDelete(_ plan: DeletePlan, includeRaw: Bool) {
-        guard !isDeleting, deletePlan?.id == plan.id else { return }
+        guard !busy, deletePlan?.id == plan.id else { return }
         if !plan.companions.isEmpty { library.deleteCompanionRaw = includeRaw }
+        cancelAnalysis()
         isDeleting = true
         Task {
             let result = await Task.detached(priority: .userInitiated) { TrashService.execute(plan, includeRaw: includeRaw) }.value
-            if !result.trashed.isEmpty { lastTrash = result.entries }
+            if !result.trashed.isEmpty {
+                lastTrash = result.entries
+                report = report?.removing(result.trashed)
+            }
             let oldVisible = visible
             let next = PhotoSelection.afterRemoving(result.trashed, from: oldVisible, selected: selection)
             ImagePipeline.shared.invalidate(snapshot.assets.filter { result.trashed.contains($0.id) })
             snapshot = FolderSnapshot(assets: snapshot.assets.filter { !result.trashed.contains($0.id) }, warnings: snapshot.warnings, subdirectories: snapshot.subdirectories)
-            visible = snapshot.visible(includeRaw: self.includeRaw)
             isDeleting = false; deletePlan = nil
-            select(next, force: result.trashed.contains(selection ?? URL(fileURLWithPath: "/")))
+            rebuildVisible(preferred: next)
             if result.trashed.count > result.entries.count {
                 alert = BrowserAlert(title: "无法在此窗口撤销部分操作", message: "系统未返回全部移入位置，请从访达的废纸篓找回。")
             }
             if !result.failures.isEmpty {
                 try? await Task.sleep(for: .milliseconds(200))
-                alert = BrowserAlert(title: "部分文件未能移到废纸篓", message: result.failures.map { "\($0.name)：\($0.reason)" }.joined(separator: "\n\n"))
+                alert = BrowserAlert(title: "部分文件未能移到废纸篓", message: result.failures.prefix(10).map { "\($0.name)：\($0.reason)" }.joined(separator: "\n\n"))
             }
         }
     }
     func undoTrash() {
         guard canUndoTrash, let first = lastTrash.first else { return }
         let entries = lastTrash
+        cancelAnalysis()
         isDeleting = true
         Task {
             let result = await Task.detached(priority: .userInitiated) { TrashService.restore(entries) }.value
@@ -360,7 +554,7 @@ final class BrowserStore {
                 refresh(preferred: result.pending.contains(where: { $0.original == first.original }) ? selection : first.original)
             }
             if !result.failures.isEmpty {
-                alert = BrowserAlert(title: "部分文件未能还原", message: result.failures.map { "\($0.name)：\($0.reason)" }.joined(separator: "\n"))
+                alert = BrowserAlert(title: "部分文件未能还原", message: result.failures.prefix(10).map { "\($0.name)：\($0.reason)" }.joined(separator: "\n"))
             }
         }
     }

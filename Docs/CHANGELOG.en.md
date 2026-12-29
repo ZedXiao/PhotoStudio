@@ -4,6 +4,15 @@
 
 This log summarizes existing version notes. Linked original records preserve implementation and verification details in Chinese. The README and development guide describe current behavior.
 
+## 1.4.0 (build 13) — 2026-12-29
+
+- Combine rating, flag, format and analysis filters. Changing a filter clears multi-selection.
+- Command-click to toggle, Shift-click to extend, ⌘A to select the current list and ⇧⌘A to return to one photo. Apply ratings or flags in bulk. The More menu copies or moves selected originals without overwriting existing files. Batch trash includes only listed files. ⌘Z restores the last trash operation in this window. Folder moves cannot be undone.
+- Press C to pin a reference and compare another photo with synchronized zoom and pan. The arrow keys change the right image. Swap to review the other photo. I toggles the EXIF panel alongside the histogram (H).
+- Start local analysis with the sparkles button. Vision compares the 32 most recently active groups in file order. Aesthetics and local edge sharpness inform suggestions. Review individual groups, suggested picks and possible blur. Photos stay local and suggestions never modify files or manual ratings.
+
+Analysis uses thumbnails up to 512 pixels across, honors Include RAW and ignores other filters. Each visible format is evaluated independently. Results are held in memory until the folder or RAW scope changes, or a rescan finds changes. Distant matches can be missed. Use Space to verify sharpness at actual size, especially with haze, noise or shallow depth of field.
+
 ## 1.3.0 (build 12) — 2026-12-28
 
 - Check for signed updates from GitHub Releases in the app menu or Settings, install and relaunch.

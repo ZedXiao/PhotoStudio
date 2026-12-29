@@ -3,6 +3,7 @@ import PhotoStudioCore
 
 struct ContentView: View {
     @State private var browser = BrowserStore()
+    @State private var comparison = ComparisonLink()
     @State private var started = false
     @State private var dropTargeted = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -34,7 +35,7 @@ struct ContentView: View {
         .toolbarBackgroundVisibility(.automatic, for: .windowToolbar)
         .frame(minWidth: 990, minHeight: 650)
         .focusedSceneValue(\.photoBrowser, browser)
-        .disabled(browser.deletePlan != nil)
+        .disabled(browser.deletePlan != nil || browser.transfer != nil)
         .accessibilityHidden(browser.deletePlan != nil)
         .overlay {
             ZStack {
@@ -50,6 +51,12 @@ struct ContentView: View {
             }
             .animation(.easeOut(duration: reduceMotion ? 0.12 : 0.18), value: browser.deletePlan?.id)
         }
+        .overlay {
+            if let mode = browser.transfer {
+                ProgressView("正在" + mode.rawValue + "照片…").padding(24).glassEffect(in: .rect(cornerRadius: 20))
+            }
+        }
+        .onDisappear { browser.cancelAnalysis() }
         .alert(item: $browser.alert) { value in Alert(title: Text(value.title), message: Text(value.message), dismissButton: .default(Text("好"))) }
         .dropDestination(for: URL.self) { urls, _ in browser.openURLs(urls); return !urls.isEmpty } isTargeted: { dropTargeted = $0 }
         .overlay {
@@ -78,7 +85,7 @@ struct ContentView: View {
             ZStack(alignment: .bottom) {
                 // The preview's layout is independent of the drawer, including at 100% zoom.
                 VStack(spacing: hasFooter ? 10 : 0) {
-                    preview
+                    canvases
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background {
                             if browser.photo != nil || browser.rawPreview != nil {
@@ -86,15 +93,25 @@ struct ContentView: View {
                             }
                         }
                         .backgroundExtensionEffect(isEnabled: browser.photo != nil && background == .system && !browser.immersive)
-                        .overlay(alignment: .topTrailing) {
-                            if browser.showHistogram, !browser.immersive, !expanded,
-                               let photo = browser.photo, let asset = browser.selectedAsset {
-                                HistogramView(photo: photo, imageID: asset.cacheKey) { browser.showHistogram = false }
-                                    .padding(14)
-                            }
-                        }
                         .overlay {
                             if !expanded && !browser.immersive { previewNavigation }
+                        }
+                        .overlay(alignment: .topTrailing) {
+                            if (browser.showHistogram || browser.showInfo), !browser.immersive, !expanded,
+                               let photo = browser.photo, let asset = browser.selectedAsset {
+                                ScrollView {
+                                    VStack(spacing: 10) {
+                                        if browser.showHistogram {
+                                            HistogramView(photo: photo, imageID: asset.cacheKey) { browser.showHistogram = false }
+                                        }
+                                        if browser.showInfo {
+                                            ExifPanel(asset: asset, photo: photo) { browser.showInfo = false }
+                                        }
+                                    }.padding(12)
+                                }
+                                .frame(width: 280)
+                                .scrollBounceBehavior(.basedOnSize)
+                            }
                         }
                         .clipped()
                         .disabled(expanded)
@@ -171,12 +188,32 @@ struct ContentView: View {
                 .accessibilityIdentifier("trashPhoto")
         }
     }
+    private var canvases: some View {
+        HStack(spacing: 0) {
+            if let pin = browser.reference {
+                PhotoCanvas(image: pin.photo.image, imageID: pin.asset.cacheKey, request: browser.zoomRequest,
+                            focusRequest: browser.canvasFocusRequest, onZoom: { _, _ in },
+                            onNavigate: browser.move, onDelete: browser.askDelete, onImmersive: browser.toggleImmersive, onSelectAll: browser.selectAll,
+                            link: comparison, isReference: true)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .topLeading) {
+                        if !browser.immersive {
+                            Label(pin.asset.name, systemImage: "pin.fill")
+                                .lineLimit(1).truncationMode(.middle).font(.caption)
+                                .padding(8).background(.regularMaterial, in: Capsule()).padding(10)
+                        }
+                    }
+                Divider()
+            }
+            preview.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
     @ViewBuilder private var preview: some View {
         if let photo = browser.photo, let asset = browser.selectedAsset {
             PhotoCanvas(image: photo.image, imageID: asset.cacheKey, request: browser.zoomRequest, focusRequest: browser.canvasFocusRequest,
                         onZoom: { percent, fit in browser.zoomPercent = percent; browser.isFit = fit },
-                        onNavigate: browser.move, onDelete: browser.askDelete, onImmersive: browser.toggleImmersive)
-                .padding(0)
+                        onNavigate: browser.move, onDelete: browser.askDelete, onImmersive: browser.toggleImmersive, onSelectAll: browser.selectAll,
+                        link: browser.reference == nil ? nil : comparison)
         } else if let image = browser.rawPreview {
             Image(decorative: image, scale: 1).resizable().scaledToFit().padding(32)
                 .overlay(alignment: .bottom) {
@@ -208,6 +245,12 @@ struct ContentView: View {
                 Text(error).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 440)
                 HStack { Button("重试") { browser.refresh() }; Button("重新选择文件夹…", action: browser.relocateFolder).buttonStyle(.glassProminent) }
             }.padding(30)
+        } else if browser.filter != PhotoFilter() {
+            ContentUnavailableView {
+                Label("没有符合条件的照片", systemImage: "line.3.horizontal.decrease.circle")
+            } description: { Text(browser.filter.summary) } actions: {
+                Button("清除筛选") { browser.applyFilter(PhotoFilter()) }.buttonStyle(.glassProminent)
+            }
         } else if browser.folder != nil {
             VStack(spacing: 14) {
                 Image(systemName: "photo.on.rectangle.angled").font(.system(size: 38, weight: .ultraLight)).foregroundStyle(.tertiary)

@@ -30,13 +30,23 @@ struct DeleteConfirmationView: View {
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                 .task(id: plan.id) { thumbnail = await ImagePipeline.shared.thumbnail(plan.primary, forPreview: true) }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("将这张照片移到废纸篓？").font(.system(size: 16, weight: .semibold))
+                    Text(plan.additional.isEmpty ? "将这张照片移到废纸篓？" : "将选中的 \(plan.additional.count + 1) 张照片移到废纸篓？").font(.system(size: 16, weight: .semibold))
                     Text(plan.primary.name).font(.system(size: 12, design: .monospaced)).textSelection(.enabled).lineLimit(3)
                     Text(total).font(.callout.bold())
                     Text("之后可以从系统废纸篓找回。").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            if !plan.primary.isRaw {
+            if !plan.additional.isEmpty {
+                Divider()
+                Text("仅移动以下文件，不自动添加配套 RAW。").font(.callout)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 5) {
+                        ForEach(plan.targets(includeRaw: false)) { file in
+                            Label(file.name, systemImage: "doc").lineLimit(2)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(height: 130)
+            } else if !plan.primary.isRaw {
                 Divider()
                 VStack(alignment: .leading, spacing: 10) {
                     Toggle("同步删除对应 RAW 文件\(plan.companions.count > 1 ? "（\(plan.companions.count) 个）" : "")", isOn: $includeRaw)

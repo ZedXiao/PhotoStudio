@@ -2,6 +2,17 @@ import AppKit
 import SwiftUI
 import PhotoStudioCore
 
+@MainActor final class ComparisonLink {
+    weak var left: PhotoScrollView?
+    weak var right: PhotoScrollView?
+
+    func sync(from source: PhotoScrollView) {
+        let target = source === left ? right : left
+        guard let target, target !== source, target.window != nil, target.link === self else { return }
+        target.follow(source)
+    }
+}
+
 struct PhotoCanvas: NSViewRepresentable {
     let image: CGImage
     let imageID: String
@@ -13,24 +24,32 @@ struct PhotoCanvas: NSViewRepresentable {
     let onDelete: () -> Void
     let onImmersive: () -> Void
 
+    let onSelectAll: () -> Void
+    var link: ComparisonLink?
+    var isReference = false
+
     func makeNSView(context: Context) -> PhotoScrollView {
         let view = PhotoScrollView()
         updateNSView(view, context: context)
         return view
     }
     func updateNSView(_ view: PhotoScrollView, context: Context) {
+        view.onSelectAll = onSelectAll
+        view.link = link
+        view.isReference = isReference
+        if isReference { link?.left = view } else { link?.right = view }
         view.onZoom = onZoom; view.onNavigate = onNavigate; view.onDelete = onDelete
         view.onImmersive = onImmersive
         view.interactionsEnabled = isEnabled
         view.setImage(image, id: imageID)
-        if isEnabled, view.lastFocusRequest != focusRequest {
+        if !isReference, isEnabled, view.lastFocusRequest != focusRequest {
             view.lastFocusRequest = focusRequest
             DispatchQueue.main.async { [weak view] in
                 guard let view, view.interactionsEnabled else { return }
                 view.window?.makeFirstResponder(view)
             }
         }
-        if view.lastRequest != request.id {
+        if !isReference, view.lastRequest != request.id {
             view.lastRequest = request.id
             DispatchQueue.main.async { [weak view] in view?.perform(request.command) }
         }
@@ -57,6 +76,8 @@ final class PhotoScrollView: NSScrollView {
     private var lastReported: (Double, Bool)?
     private var swipeTracker = PhotoSwipeTracker()
     private var lastSwipeNavigationTime = -Double.infinity
+    weak var link: ComparisonLink?
+    var isReference = false
     var lastRequest: UUID?
     var lastFocusRequest: UUID?
     var onImmersive: (() -> Void)?
@@ -67,6 +88,10 @@ final class PhotoScrollView: NSScrollView {
     var onZoom: ((Double, Bool) -> Void)?
     var onNavigate: ((Int) -> Void)?
     var onDelete: (() -> Void)?
+    var onSelectAll: (() -> Void)?
+    override func selectAll(_ sender: Any?) {
+        if interactionsEnabled { onSelectAll?() }
+    }
     override var acceptsFirstResponder: Bool { interactionsEnabled }
 
     init() {
@@ -101,7 +126,7 @@ final class PhotoScrollView: NSScrollView {
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = self.window else { return }
             if self.fitMode { self.fit() }
-            if self.interactionsEnabled { window.makeFirstResponder(self) }
+            if self.interactionsEnabled && !self.isReference { window.makeFirstResponder(self) }
         }
     }
     func setImage(_ image: CGImage, id: String) {
@@ -112,7 +137,7 @@ final class PhotoScrollView: NSScrollView {
         resizeDocument(); fitMode = true
         DispatchQueue.main.async { [weak self] in
             self?.fit()
-            if let self, self.interactionsEnabled { self.window?.makeFirstResponder(self) }
+            if let self, self.interactionsEnabled, !self.isReference { self.window?.makeFirstResponder(self) }
         }
     }
     private func resizeDocument() {
@@ -133,8 +158,28 @@ final class PhotoScrollView: NSScrollView {
             if fitMode { fit() }
         }
     }
+    // Share pixel magnification and normalized center. In fit mode each frame
+    // fits its own aspect ratio. Only explicit user actions propagate changes.
+    func follow(_ source: PhotoScrollView) {
+        let originSize = source.imageView.frame.size
+        guard originSize.width > 0, originSize.height > 0 else { return }
+        if source.fitMode { fit(); return }
+        let bounds = source.contentView.bounds
+        let center = CGPoint(x: bounds.midX / originSize.width * imageView.frame.width,
+                             y: bounds.midY / originSize.height * imageView.frame.height)
+        fitMode = false
+        if abs(magnification - source.magnification) > 0.00001 {
+            setMagnification(source.magnification, centeredAt: center)
+        }
+        var rect = contentView.bounds
+        rect.origin = NSPoint(x: center.x - rect.width / 2, y: center.y - rect.height / 2)
+        contentView.scroll(to: contentView.constrainBoundsRect(rect).origin)
+        reflectScrolledClipView(contentView)
+        report()
+    }
     func perform(_ command: ZoomCommand) {
         guard interactionsEnabled else { return }
+        defer { link?.sync(from: self) }
         switch command {
         case .fit: fit()
         case .actual: setZoom(1)
@@ -159,16 +204,16 @@ final class PhotoScrollView: NSScrollView {
         let center = NSPoint(x: contentView.bounds.midX, y: contentView.bounds.midY)
         setMagnification(value, centeredAt: center); report()
     }
-    func toggleActual() { if fitMode { setZoom(1) } else { fit() } }
+    func toggleActual() { perform(fitMode ? .actual : .fit) }
     override func magnify(with event: NSEvent) {
         guard interactionsEnabled else { return }
         fitMode = false
         swipeTracker.reset()
-        super.magnify(with: event); report()
+        super.magnify(with: event); report(); link?.sync(from: self)
     }
     override func scrollWheel(with event: NSEvent) {
         guard interactionsEnabled else { return }
-        guard fitMode, event.hasPreciseScrollingDeltas else { super.scrollWheel(with: event); return }
+        guard fitMode, event.hasPreciseScrollingDeltas else { super.scrollWheel(with: event); link?.sync(from: self); return }
         let phase: PhotoSwipeTracker.Phase
         if event.phase.contains(.began) { phase = .began }
         else if event.phase.contains(.cancelled) { phase = .cancelled }
@@ -197,6 +242,7 @@ final class PhotoScrollView: NSScrollView {
     override func mouseDown(with event: NSEvent) { if interactionsEnabled { window?.makeFirstResponder(self) } }
     private func beginInspection() {
         guard inspection == nil, let window else { return }
+        defer { link?.sync(from: self) }
         let original = contentView.bounds
         inspection = (fitMode, magnification, original.origin)
         let pointer = imageView.convert(window.mouseLocationOutsideOfEventStream, from: nil)
@@ -212,6 +258,7 @@ final class PhotoScrollView: NSScrollView {
     @objc private func endInspection() {
         guard let saved = inspection else { return }
         inspection = nil
+        defer { link?.sync(from: self) }
         if saved.fit { fit(); return }
         setZoom(saved.zoom)
         var rect = contentView.bounds
@@ -275,6 +322,7 @@ private final class CanvasImageView: NSView {
         var rect = canvas.contentView.bounds; rect.origin = proposed
         canvas.contentView.scroll(to: canvas.contentView.constrainBoundsRect(rect).origin)
         canvas.reflectScrolledClipView(canvas.contentView)
+        canvas.link?.sync(from: canvas)
     }
     override func mouseUp(with event: NSEvent) {
         if dragStart != nil { NSCursor.pop() }; dragStart = nil

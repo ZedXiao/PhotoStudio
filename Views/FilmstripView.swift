@@ -9,7 +9,7 @@ struct FilmstripView: View {
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 10) {
                     ForEach(browser.visible) { asset in
-                        ThumbnailCell(asset: asset, selected: browser.selection == asset.id, mark: browser.library.review(for: asset), width: size) { browser.select(asset.id) }
+                        ThumbnailItem(asset: asset, browser: browser, width: size)
                             .id(asset.id)
                     }
                 }
@@ -28,15 +28,44 @@ struct FilmstripView: View {
     }
 }
 
-struct ThumbnailCell: View {
+struct ThumbnailItem: View {
+    let asset: PhotoAsset
+    let browser: BrowserStore
+    let width: CGFloat
+    var onOpen: (() -> Void)? = nil
+    var body: some View {
+        ThumbnailCell(asset: asset, selected: browser.batch.ids.contains(asset.id),
+                      mark: browser.library.review(for: asset), width: width,
+                      advice: browser.report?.photos[asset.id], pinned: browser.reference?.asset.id == asset.id,
+                      current: browser.batch.ids.count > 1 && browser.selection == asset.id,
+                      onOpen: onOpen) { browser.selectThumbnail(asset.id) }
+    }
+}
+
+private struct ThumbnailCell: View {
     let asset: PhotoAsset
     let selected: Bool
     let mark: PhotoReview
     var width: CGFloat = 100
+    let advice: PhotoAdvice?
+    let pinned: Bool
+    let current: Bool
     var onOpen: (() -> Void)? = nil
     let action: () -> Void
     @State private var thumbnail: CGImage?
     @State private var finished = false
+    @ViewBuilder private var adviceBadge: some View {
+        if let advice, advice.group != nil || advice.recommended || advice.soft {
+            HStack(spacing: 2) {
+                if advice.recommended { Image(systemName: "sparkles").foregroundStyle(.mint) }
+                if advice.soft { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+                if let group = advice.group { Text("#\(group)") }
+            }
+            .font(.system(size: 10, weight: .medium)).padding(3).foregroundStyle(.white)
+            .background(.black.opacity(0.68), in: RoundedRectangle(cornerRadius: 4)).padding(4)
+        }
+    }
+
     var body: some View {
         Button(action: action) {
             VStack(spacing: 6) {
@@ -53,6 +82,15 @@ struct ThumbnailCell: View {
                 }
                 .frame(width: width - 6, height: (width - 6) * 0.745)
                 .overlay(alignment: .topLeading) { ReviewBadge(mark: mark) }
+                .overlay(alignment: .topTrailing) {
+                    if pinned || current {
+                        Image(systemName: pinned ? "pin.fill" : "checkmark.circle.fill")
+                            .font(.caption).padding(4).foregroundStyle(.white).background(Color.accentColor, in: Circle()).padding(4)
+                    }
+                }
+                .overlay(alignment: .bottomLeading) {
+                    adviceBadge
+                }
                 .overlay(alignment: .bottomTrailing) {
                     Text(asset.isRaw ? "RAW" : asset.format)
                         .font(.system(size: width > 120 ? 10 : 8, weight: .semibold, design: .monospaced))
@@ -69,7 +107,7 @@ struct ThumbnailCell: View {
         }
         .buttonStyle(.plain)
         .simultaneousGesture(TapGesture(count: 2).onEnded { onOpen?() })
-        .help(onOpen == nil ? asset.name : "\(asset.name)\n双击打开照片，返回预览")
+        .help("\(asset.name)\n⌘ 点选 · ⇧ 连选" + (onOpen == nil ? "" : "\n双击打开照片，返回预览"))
         .accessibilityLabel("\(asset.name)，\(asset.isRaw ? "RAW" : asset.format)")
         .accessibilityValue("\(mark.stars) 星，\(mark.flag == .pick ? "保留" : mark.flag == .reject ? "淘汰" : "未标记")")
         .accessibilityAddTraits(selected ? .isSelected : [])

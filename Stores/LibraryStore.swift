@@ -11,11 +11,21 @@ final class LibraryStore {
     @ObservationIgnored private let preferences: BrowsingPreferences
     private(set) var directoryPreferences: [String: DirectoryPreferences]
     private var reviewRevision = 0
+    @ObservationIgnored private var reviewCache: [PhotoAsset: PhotoReview] = [:]
     func review(for asset: PhotoAsset) -> PhotoReview {
         _ = reviewRevision
-        return PhotoReview.read(asset, from: defaults)
+        if let value = reviewCache[asset] { return value }
+        let value = PhotoReview.read(asset, from: defaults)
+        cacheReview(value, for: asset)
+        return value
+    }
+    private func cacheReview(_ mark: PhotoReview, for asset: PhotoAsset) {
+        if reviewCache.count >= 50_000 { reviewCache.removeAll(keepingCapacity: true) }
+        reviewCache[asset] = mark
     }
     func setReview(_ mark: PhotoReview, for asset: PhotoAsset) {
+        guard review(for: asset) != mark else { return }
+        cacheReview(mark, for: asset)
         mark.save(asset, to: defaults)
         reviewRevision += 1
     }

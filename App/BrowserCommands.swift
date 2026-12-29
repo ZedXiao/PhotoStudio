@@ -41,6 +41,13 @@ struct BrowserCommands: Commands {
             Button("移到废纸篓…") { browser?.askDelete() }.keyboardShortcut(.delete).disabled(browser?.selectedAsset == nil || browser?.deletePlan != nil)
         }
         CommandMenu("选片") {
+            Button("全选当前列表") { browser?.selectAll() }.keyboardShortcut("a")
+                .disabled(browser?.canReview != true || browser?.reference != nil || browser?.immersive == true)
+            Button("取消多选") { browser?.clearBatch() }.keyboardShortcut("a", modifiers: [.command, .shift])
+                .disabled((browser?.batch.ids.count ?? 0) < 2 || browser?.deletePlan != nil)
+            Button("复制所选原片到…") { browser?.transferSelection(.copy) }.disabled(browser?.canReview != true)
+            Button("移动所选原片到…") { browser?.transferSelection(.move) }.disabled(browser?.canReview != true)
+            Divider()
             Group {
                 ForEach(0...5, id: \.self) { rating in
                     Button(rating == 0 ? "清除星级" : "\(rating) 星") { browser?.rate(rating) }
@@ -53,6 +60,10 @@ struct BrowserCommands: Commands {
             }.disabled(browser?.canReview != true)
         }
         CommandGroup(after: .sidebar) {
+            Button(browser?.reference == nil ? "双图对比" : "退出对比") { browser?.toggleComparison() }
+                .keyboardShortcut("c", modifiers: []).disabled(browser?.canCompare != true)
+            Button(browser?.showInfo == true ? "隐藏 EXIF" : "显示 EXIF") { browser?.showInfo.toggle() }
+                .keyboardShortcut("i", modifiers: []).disabled(browser?.canReview != true || browser?.immersive == true)
             Button(browser?.immersive == true ? "退出沉浸模式" : "沉浸模式") { browser?.toggleImmersive() }
                 .keyboardShortcut(.tab, modifiers: []).disabled(browser?.canReview != true)
             Button(browser?.showHistogram == true ? "隐藏直方图" : "显示直方图") { browser?.showHistogram.toggle() }

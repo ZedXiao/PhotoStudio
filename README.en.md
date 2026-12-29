@@ -4,9 +4,18 @@
 
 A native macOS camera photo browser with a folder tree, full RAW decoding, and Liquid Glass UI. Built with SwiftUI, AppKit, ImageIO, Core Image, and bundled LibRaw 0.22.3, PhotoStudio browses photos in their original folders without importing them into a library.
 
-Published version: **1.3.0 (build 12)** · Minimum OS: **macOS 26.0** · Validated architecture: **Apple Silicon**. The application currently uses a primarily Chinese interface; this repository provides Chinese and English documentation.
+Published version: **1.4.0 (build 13)** · Minimum OS: **macOS 26.0** · Validated architecture: **Apple Silicon**. The application currently uses a primarily Chinese interface; this repository provides Chinese and English documentation.
 
-## New in 1.3.0
+## New in 1.4.0
+
+- Combine rating, flag, format and analysis filters. Changing a filter clears multi-selection.
+- Command-click to toggle, Shift-click to extend, ⌘A to select the current list and ⇧⌘A to return to one photo. Apply ratings or flags in bulk. The More menu copies or moves selected originals without overwriting existing files. Batch trash includes only listed files. ⌘Z restores the last trash operation in this window. Folder moves cannot be undone.
+- Press C to pin a reference and compare another photo with synchronized zoom and pan. The arrow keys change the right image. Swap to review the other photo. I toggles the EXIF panel alongside the histogram (H).
+- Start local analysis with the sparkles button. Vision compares the 32 most recently active groups in file order. Aesthetics and local edge sharpness inform suggestions. Review individual groups, suggested picks and possible blur. Photos stay local and suggestions never modify files or manual ratings.
+
+Analysis uses thumbnails up to 512 pixels across, honors Include RAW and ignores other filters. Each visible format is evaluated independently. Results are held in memory until the folder or RAW scope changes, or a rescan finds changes. Distant matches can be missed. Use Space to verify sharpness at actual size, especially with haze, noise or shallow depth of field.
+
+## Updates and shortcuts
 
 To upgrade from 1.2.7 or earlier, replace the application manually once. From 1.3.0, use PhotoStudio → Check for Updates or Settings → Software Update to review, download, install and relaunch. Manual checks query public GitHub releases without login. See [Publishing updates](Docs/Development.en.md#in-app-updates) for required signed assets.
 
@@ -37,7 +46,7 @@ To upgrade from 1.2.7 or earlier, replace the application manually once. From 1.
 
 ## Download and install
 
-Download the DMG or ZIP from [GitHub Release v1.3.0](https://github.com/ZedXiao/PhotoStudio/releases/tag/v1.3.0), for **macOS 26.0+ and Apple Silicon (arm64)**. Open the DMG and drag PhotoStudio to Applications, or extract the ZIP and copy the app. Xcode is not required to run it. The release also includes SHA-256 checksums.
+Download the DMG or ZIP from [GitHub Release v1.4.0](https://github.com/ZedXiao/PhotoStudio/releases/tag/v1.4.0), for **macOS 26.0+ and Apple Silicon (arm64)**. Open the DMG and drag PhotoStudio to Applications, or extract the ZIP and copy the app. Xcode is not required to run it. The release also includes SHA-256 checksums.
 
 **Signing and notarization: this version is ad hoc signed. It is not Apple Developer ID signed and has not been notarized by Apple.**
 

@@ -13,7 +13,7 @@ struct PhotoGalleryView: View {
                 Text("\(browser.visible.count) 张").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 ThumbnailSizeSlider()
-                Text("单击选择 · 双击打开").font(.caption).foregroundStyle(.secondary)
+                Text("⌘ 点选 · ⇧ 连选 · 双击打开").font(.caption).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 20).frame(height: 54)
             Divider().padding(.horizontal, 20)
@@ -24,10 +24,10 @@ struct PhotoGalleryView: View {
                     ScrollView {
                         LazyVGrid(columns: Array(repeating: GridItem(.fixed(cellWidth), spacing: 16), count: count), spacing: 20) {
                             ForEach(browser.visible) { asset in
-                                ThumbnailCell(asset: asset, selected: browser.selection == asset.id, mark: browser.library.review(for: asset), width: cellWidth, onOpen: {
-                                    browser.select(asset.id)
+                                ThumbnailItem(asset: asset, browser: browser, width: cellWidth, onOpen: {
+                                    if browser.reference?.asset.id != asset.id { browser.select(asset.id) }
                                     onClose()
-                                }) { browser.select(asset.id) }
+                                })
                                 .id(asset.id)
                             }
                         }
@@ -46,6 +46,11 @@ struct PhotoGalleryView: View {
         .accessibilityIdentifier("photoGallery")
         .focusable().focusEffectDisabled().focused($galleryFocused)
         .onChange(of: browser.galleryExpanded) { _, expanded in galleryFocused = expanded }
+        .onKeyPress(keys: ["a"]) { event in
+            guard event.modifiers == .command else { return .ignored }
+            browser.selectAll()
+            return .handled
+        }
         .onKeyPress(.escape) { onClose(); return .handled }
     }
 }

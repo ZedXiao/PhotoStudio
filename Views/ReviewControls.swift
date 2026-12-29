@@ -21,20 +21,20 @@ struct ReviewControls: View {
         let mark = browser.review
         HStack(spacing: 2) {
             ForEach(1...5, id: \.self) { star in
-                Button { browser.rate(mark.stars == star ? 0 : star) } label: {
+                Button { browser.rate(browser.batch.ids.count <= 1 && mark.stars == star ? 0 : star) } label: {
                     Image(systemName: star <= mark.stars ? "star.fill" : "star")
                         .foregroundStyle(star <= mark.stars ? Color.orange : .secondary)
                         .frame(width: 17, height: 26)
                 }
-                .help("评为 \(star) 星，再点一次清除").accessibilityLabel("\(star) 星")
+                .help(browser.batch.ids.count > 1 ? "批量评星" : "评为 \(star) 星，再点一次清除").accessibilityLabel("\(star) 星")
             }
             Divider().frame(height: 14).padding(.horizontal, 6)
-            Button { browser.flag(mark.flag == .pick ? .none : .pick) } label: {
+            Button { browser.flag(browser.batch.ids.count <= 1 && mark.flag == .pick ? .none : .pick) } label: {
                 Image(systemName: mark.flag == .pick ? "checkmark.circle.fill" : "checkmark.circle")
                     .foregroundStyle(mark.flag == .pick ? Color.green : .secondary)
                     .frame(width: 22, height: 26)
             }.help("保留 (P)").accessibilityLabel("保留")
-            Button { browser.flag(mark.flag == .reject ? .none : .reject) } label: {
+            Button { browser.flag(browser.batch.ids.count <= 1 && mark.flag == .reject ? .none : .reject) } label: {
                 Image(systemName: mark.flag == .reject ? "xmark.circle.fill" : "xmark.circle")
                     .foregroundStyle(mark.flag == .reject ? Color.red : .secondary)
                     .frame(width: 22, height: 26)
