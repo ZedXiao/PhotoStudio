@@ -41,9 +41,32 @@ public struct FolderSnapshot: Sendable {
     public let assets: [PhotoAsset]
     public let warnings: [String]
     public let subdirectories: [URL]
+    private let photosByBasePath: [String: [PhotoAsset]]
     public init(assets: [PhotoAsset], warnings: [String] = [], subdirectories: [URL] = []) {
         self.assets = assets; self.warnings = warnings; self.subdirectories = subdirectories
+        // Use the full scan, including hidden RAWs, but skip the index for single-format folders.
+        if assets.contains(where: \.isRaw), assets.contains(where: { !$0.isRaw }) {
+            photosByBasePath = Dictionary(grouping: assets) { $0.url.deletingPathExtension().path }
+        } else {
+            photosByBasePath = [:]
+        }
     }
+
+    public func reviewTargets(for selected: [PhotoAsset], syncToRaw: Bool, syncFromRaw: Bool) -> [PhotoAsset] {
+        guard syncToRaw || syncFromRaw, !photosByBasePath.isEmpty else { return selected }
+        var targets = selected
+        var seen = Set(selected.map(\.id))
+        // Only explicit selections can initiate a sync, even when both directions are on.
+        for asset in selected {
+            guard asset.isRaw ? syncFromRaw : syncToRaw else { continue }
+            let base = asset.url.deletingPathExtension().path
+            for companion in photosByBasePath[base] ?? [] where companion.isRaw != asset.isRaw {
+                if seen.insert(companion.id).inserted { targets.append(companion) }
+            }
+        }
+        return targets
+    }
+
     public func visible(includeRaw: Bool) -> [PhotoAsset] {
         includeRaw ? assets : assets.filter { !$0.isRaw }
     }

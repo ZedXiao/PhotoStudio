@@ -1,5 +1,16 @@
 import SwiftUI
 import PhotoStudioCore
+import UniformTypeIdentifiers
+
+// Deliberately distinct from URL drops, which open a folder or file in the window.
+struct ComparisonDrag: Codable, Transferable {
+    let session: UUID
+    let id: URL
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: UTType(exportedAs: "app.photostudio.comparison-photo", conformingTo: .data))
+            .visibility(.ownProcess)
+    }
+}
 
 struct FilmstripView: View {
     let browser: BrowserStore
@@ -33,12 +44,33 @@ struct ThumbnailItem: View {
     let browser: BrowserStore
     let width: CGFloat
     var onOpen: (() -> Void)? = nil
+    private var side: ComparisonSide? {
+        guard let reference = browser.reference else { return nil }
+        if reference.asset.id == asset.id { return browser.activeSide.opposite }
+        return browser.selection == asset.id ? browser.activeSide : nil
+    }
+
+    private func choose() {
+        browser.selectThumbnail(asset.id, modifiers: NSApp?.currentEvent?.modifierFlags ?? NSEvent.modifierFlags)
+    }
+
     var body: some View {
-        ThumbnailCell(asset: asset, selected: browser.batch.ids.contains(asset.id),
+        let cell = ThumbnailCell(asset: asset, selected: browser.batch.ids.contains(asset.id),
                       mark: browser.library.review(for: asset), width: width,
-                      advice: browser.report?.photos[asset.id], pinned: browser.reference?.asset.id == asset.id,
+                      advice: browser.report?.photos[asset.id], side: side, comparing: browser.reference != nil,
                       current: browser.batch.ids.count > 1 && browser.selection == asset.id,
-                      onOpen: onOpen) { browser.selectThumbnail(asset.id) }
+                      onOpen: onOpen.map { close in
+                          {
+                              if browser.reference != nil { choose() }
+                              else { browser.select(asset.id) }
+                              close()
+                          }
+                      }, action: choose)
+        if browser.reference != nil && onOpen == nil {
+            cell.draggable(ComparisonDrag(session: browser.comparisonID, id: asset.id))
+        } else {
+            cell
+        }
     }
 }
 
@@ -48,7 +80,8 @@ private struct ThumbnailCell: View {
     let mark: PhotoReview
     var width: CGFloat = 100
     let advice: PhotoAdvice?
-    let pinned: Bool
+    let side: ComparisonSide?
+    let comparing: Bool
     let current: Bool
     var onOpen: (() -> Void)? = nil
     let action: () -> Void
@@ -66,57 +99,71 @@ private struct ThumbnailCell: View {
         }
     }
 
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .underPageBackgroundColor))
-                    if let thumbnail {
-                        Image(decorative: thumbnail, scale: 1)
-                            .resizable().scaledToFit().padding(3)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    } else {
-                        Image(systemName: finished ? "photo" : "ellipsis")
-                            .foregroundStyle(.tertiary).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
+    private var thumbnailLabel: some View {
+        VStack(spacing: 6) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .underPageBackgroundColor))
+                if let thumbnail {
+                    Image(decorative: thumbnail, scale: 1)
+                        .resizable().scaledToFit().padding(3)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                } else {
+                    Image(systemName: finished ? "photo" : "ellipsis")
+                        .foregroundStyle(.tertiary).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(width: width - 6, height: (width - 6) * 0.745)
-                .overlay(alignment: .topLeading) { ReviewBadge(mark: mark) }
-                .overlay(alignment: .topTrailing) {
-                    if pinned || current {
-                        Image(systemName: pinned ? "pin.fill" : "checkmark.circle.fill")
-                            .font(.caption).padding(4).foregroundStyle(.white).background(Color.accentColor, in: Circle()).padding(4)
-                    }
-                }
-                .overlay(alignment: .bottomLeading) {
-                    adviceBadge
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    Text(asset.isRaw ? "RAW" : asset.format)
-                        .font(.system(size: width > 120 ? 10 : 8, weight: .semibold, design: .monospaced))
-                        .padding(.horizontal, 4).padding(.vertical, 2)
-                        .foregroundStyle(.white).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 3))
-                        .padding(5)
-                }
-                .padding(3)
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(selected ? Color.accentColor : .clear, lineWidth: 2))
-                Text(asset.name).font(.system(size: width > 120 ? 12 : 10)).foregroundStyle(selected ? .primary : .secondary)
-                    .lineLimit(1).truncationMode(.middle).frame(width: width)
             }
-            .contentShape(Rectangle())
+            .frame(width: width - 6, height: (width - 6) * 0.745)
+            .overlay(alignment: .topLeading) { ReviewBadge(mark: mark) }
+            .overlay(alignment: .topTrailing) {
+                if let side {
+                    Text(side.badge).font(.system(size: 10, weight: .bold, design: .rounded))
+                        .frame(width: 18, height: 18).foregroundStyle(.white)
+                        .background(selected ? Color.blue : .black.opacity(0.68), in: Circle()).padding(4)
+                } else if current {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.caption).padding(4).foregroundStyle(.white).background(Color.accentColor, in: Circle()).padding(4)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                adviceBadge
+            }
+            .overlay(alignment: .bottomTrailing) {
+                Text(asset.isRaw ? "RAW" : asset.format)
+                    .font(.system(size: width > 120 ? 10 : 8, weight: .semibold, design: .monospaced))
+                    .padding(.horizontal, 4).padding(.vertical, 2)
+                    .foregroundStyle(.white).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 3))
+                    .padding(5)
+            }
+            .padding(3)
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(selected ? Color.accentColor : .clear, lineWidth: 2))
+            Text(asset.name).font(.system(size: width > 120 ? 12 : 10)).foregroundStyle(selected ? .primary : .secondary)
+                .lineLimit(1).truncationMode(.middle).frame(width: width)
         }
-        .buttonStyle(.plain)
-        .simultaneousGesture(TapGesture(count: 2).onEnded { onOpen?() })
-        .help("\(asset.name)\n⌘ 点选 · ⇧ 连选" + (onOpen == nil ? "" : "\n双击打开照片，返回预览"))
-        .accessibilityLabel("\(asset.name)，\(asset.isRaw ? "RAW" : asset.format)")
-        .accessibilityValue("\(mark.stars) 星，\(mark.flag == .pick ? "保留" : mark.flag == .reject ? "淘汰" : "未标记")")
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityAction(named: "打开预览") { onOpen?() ?? action() }
-        .task(id: asset.cacheKey) {
-            thumbnail = nil; finished = false
-            let result = await ImagePipeline.shared.thumbnail(asset)
-            guard !Task.isCancelled else { return }
-            thumbnail = result; finished = true
-        }
+        .contentShape(Rectangle())
+    }
+
+    private var hint: String {
+        let action = comparing ? "\n⌥ 点选换左图 · ⇧ 点选换右图" : "\n⌘ 点选 · ⇧ 连选"
+        let detail = onOpen != nil ? "\n双击打开照片，返回预览" : comparing ? "\n拖到左图或右图即可替换" : ""
+        return asset.name + action + detail
+    }
+
+    var body: some View {
+        let flag = mark.flag == .pick ? "保留" : mark.flag == .reject ? "淘汰" : "未标记"
+        let description = (side.map { $0.title + "，" } ?? "") + asset.name + "，" + (asset.isRaw ? "RAW" : asset.format)
+        Button(action: action) { thumbnailLabel }
+            .buttonStyle(.plain)
+            .simultaneousGesture(TapGesture(count: 2).onEnded { onOpen?() })
+            .help(hint)
+            .accessibilityLabel(description)
+            .accessibilityValue("\(mark.stars) 星，\(flag)")
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityAction(named: "打开预览") { onOpen?() ?? action() }
+            .task(id: asset.cacheKey) {
+                thumbnail = nil; finished = false
+                let result = await ImagePipeline.shared.thumbnail(asset)
+                guard !Task.isCancelled else { return }
+                thumbnail = result; finished = true
+            }
     }
 }

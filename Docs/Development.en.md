@@ -87,7 +87,7 @@ Packaging is local. Sparkle signatures are independent of Developer ID signing a
 ./script/test.sh
 ```
 
-The current 28 tests cover release discovery, histograms, review persistence, disk caching, restore conflicts, primary file failures, independent directory levels and natural sorting, hidden files and symlinks, RAW pairing, partial deletion failures, selection recovery, cancellation, corrupt files, EXIF orientations 1–8, metadata, image dimensions, directory preferences, RAW deletion preferences, trackpad lifecycles, and a 512 KiB worker-stack regression. Tests create temporary files and require no public RAW samples.
+The current 54 tests cover comparison, original export, two-way RAW review sync, release discovery, histograms, review persistence, disk caching, restore conflicts, primary file failures, independent directory levels and natural sorting, hidden files and symlinks, RAW pairing, partial deletion failures, selection recovery, cancellation, corrupt files, EXIF orientations 1–8, metadata, image dimensions, directory preferences, RAW deletion preferences, trackpad lifecycles, and a 512 KiB worker-stack regression. Tests create temporary files and require no public RAW samples.
 
 ## Optional RAW and portrait validation
 

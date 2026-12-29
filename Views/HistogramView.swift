@@ -36,7 +36,7 @@ struct HistogramView: View {
                 ProgressView().controlSize(.small).frame(height: 116)
             }
         }
-        .padding(14).frame(width: 254)
+        .padding(14).frame(width: 280)
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
         .task(id: imageID) {
             histogram = nil

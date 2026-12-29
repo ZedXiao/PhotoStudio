@@ -29,6 +29,8 @@ final class LibraryStore {
         mark.save(asset, to: defaults)
         reviewRevision += 1
     }
+    var syncReviewsToRaw: Bool { didSet { preferences.syncReviewsToRaw = syncReviewsToRaw } }
+    var syncReviewsFromRaw: Bool { didSet { preferences.syncReviewsFromRaw = syncReviewsFromRaw } }
     var deleteCompanionRaw: Bool { didSet { preferences.deleteCompanionRaw = deleteCompanionRaw } }
     var lastDirectoryPath: String? {
         get { defaults.string(forKey: "lastDirectoryPath") }
@@ -38,11 +40,13 @@ final class LibraryStore {
         get { defaults.string(forKey: "lastFolderID").flatMap(UUID.init(uuidString:)) }
         set { defaults.set(newValue?.uuidString, forKey: "lastFolderID") }
     }
-    init() {
-        defaults = ProcessInfo.processInfo.arguments.contains("--isolated")
-            ? UserDefaults(suiteName: "app.photostudio.qa")! : .standard
+    init(defaults storage: UserDefaults? = nil) {
+        defaults = storage ?? (ProcessInfo.processInfo.arguments.contains("--isolated")
+            ? UserDefaults(suiteName: "app.photostudio.qa")! : .standard)
         preferences = BrowsingPreferences(defaults: defaults)
         directoryPreferences = preferences.directories
+        syncReviewsToRaw = preferences.syncReviewsToRaw
+        syncReviewsFromRaw = preferences.syncReviewsFromRaw
         deleteCompanionRaw = preferences.deleteCompanionRaw
         if let data = defaults.data(forKey: "folders.v1"), let saved = try? JSONDecoder().decode([FolderEntry].self, from: data) {
             folders = saved

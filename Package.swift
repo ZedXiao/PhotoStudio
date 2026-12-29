@@ -25,6 +25,7 @@ let package = Package(
                           resources: [.copy("Resources")],
                           linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
         .executableTarget(name: "PhotoStudioProbe", dependencies: ["PhotoStudioCore"]),
+        .testTarget(name: "PhotoStudioTests", dependencies: ["PhotoStudio", "PhotoStudioCore"]),
         .testTarget(name: "PhotoStudioCoreTests", dependencies: ["PhotoStudioCore"])
     ],
     swiftLanguageModes: [.v5],

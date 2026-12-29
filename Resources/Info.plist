@@ -6,8 +6,13 @@
 <key>CFBundleName</key><string>PhotoStudio</string>
 <key>CFBundleDisplayName</key><string>PhotoStudio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.4.0</string>
-<key>CFBundleVersion</key><string>13</string>
+<key>CFBundleShortVersionString</key><string>1.4.1</string>
+<key>CFBundleVersion</key><string>19</string>
+<key>UTExportedTypeDeclarations</key><array><dict>
+    <key>UTTypeIdentifier</key><string>app.photostudio.comparison-photo</string>
+    <key>UTTypeDescription</key><string>PhotoStudio Comparison Photo</string>
+    <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+</dict></array>
 <key>PSReleaseAPIURL</key><string>https://api.github.com/repos/ZedXiao/PhotoStudio/releases/latest</string>
 <key>SUFeedURL</key><string>https://github.com/ZedXiao/PhotoStudio/releases/latest/download/appcast.xml</string>
 <key>SUPublicEDKey</key><string>/7wVIu2v3YVp9Dw0Cb4i2pTMTAq/ivDTzcVxOgk80rg=</string>

@@ -13,7 +13,7 @@ struct PhotoGalleryView: View {
                 Text("\(browser.visible.count) 张").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 ThumbnailSizeSlider()
-                Text("⌘ 点选 · ⇧ 连选 · 双击打开").font(.caption).foregroundStyle(.secondary)
+                Text(browser.reference == nil ? "⌘ 点选 · ⇧ 连选 · 双击打开" : "⌥ 换左图 · ⇧ 换右图 · 双击打开").font(.caption).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 20).frame(height: 54)
             Divider().padding(.horizontal, 20)
@@ -24,11 +24,8 @@ struct PhotoGalleryView: View {
                     ScrollView {
                         LazyVGrid(columns: Array(repeating: GridItem(.fixed(cellWidth), spacing: 16), count: count), spacing: 20) {
                             ForEach(browser.visible) { asset in
-                                ThumbnailItem(asset: asset, browser: browser, width: cellWidth, onOpen: {
-                                    if browser.reference?.asset.id != asset.id { browser.select(asset.id) }
-                                    onClose()
-                                })
-                                .id(asset.id)
+                                ThumbnailItem(asset: asset, browser: browser, width: cellWidth, onOpen: onClose)
+                                    .id(asset.id)
                             }
                         }
                         .padding(20)

@@ -18,6 +18,8 @@ struct BrowserCommands: Commands {
             Button("打开照片…") { browser?.openImage() }.keyboardShortcut("o").disabled(browser == nil || browser?.deletePlan != nil)
             Button("添加文件夹…") { browser?.addFolders() }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(browser == nil || browser?.deletePlan != nil)
             Divider()
+            Button("导出原片…") { browser?.showExport() }.keyboardShortcut("e")
+                .disabled(browser?.canExport != true)
             Button("刷新文件夹") { browser?.refresh() }.keyboardShortcut("r").disabled(browser?.folder == nil || browser?.deletePlan != nil)
         }
         CommandGroup(replacing: .undoRedo) {
@@ -62,6 +64,13 @@ struct BrowserCommands: Commands {
         CommandGroup(after: .sidebar) {
             Button(browser?.reference == nil ? "双图对比" : "退出对比") { browser?.toggleComparison() }
                 .keyboardShortcut("c", modifiers: []).disabled(browser?.canCompare != true)
+            Group {
+                Button("激活左图") { browser?.activate(.left) }.keyboardShortcut("[", modifiers: [])
+                Button("激活右图") { browser?.activate(.right) }.keyboardShortcut("]", modifiers: [])
+                Button("交换左右照片") { browser?.swapComparison() }
+                    .keyboardShortcut("s", modifiers: []).disabled(browser?.canSwap != true)
+            }
+            .disabled(browser?.reference == nil || browser?.canReview != true)
             Button(browser?.showInfo == true ? "隐藏 EXIF" : "显示 EXIF") { browser?.showInfo.toggle() }
                 .keyboardShortcut("i", modifiers: []).disabled(browser?.canReview != true || browser?.immersive == true)
             Button(browser?.immersive == true ? "退出沉浸模式" : "沉浸模式") { browser?.toggleImmersive() }
@@ -77,6 +86,7 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut("t", modifiers: [.command, .option])
         }
         CommandGroup(replacing: .help) {
+            Button("查看快捷键…") { openWindow(id: "shortcuts") }.keyboardShortcut("/")
             Button("RAW 相机兼容…") { openWindow(id: "compatibility") }
             Button("使用说明") {
                 if let url = AppResources.bundle.url(forResource: "Help", withExtension: "html", subdirectory: "Resources") { NSWorkspace.shared.open(url) }

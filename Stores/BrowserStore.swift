@@ -30,26 +30,39 @@ final class BrowserStore {
     var showInfo = false
     private(set) var filter = PhotoFilter()
     private(set) var batch = BatchSelection()
-    private(set) var reference: (asset: PhotoAsset, photo: DecodedPhoto)?
+    // All file commands use the active preview. The reference is the other side, not necessarily the left.
+    private(set) var activePreview: PreviewItem?
+    private(set) var reference: PreviewItem?
+    private(set) var activeSide = ComparisonSide.right
+    private(set) var comparisonID = UUID()
+    var selection: URL? { activePreview?.asset.id }
+    var photo: DecodedPhoto? { activePreview?.photo }
     private(set) var report: AnalysisReport?
     private(set) var analysisProgress: Int?
     private(set) var analysisTotal = 0
     @ObservationIgnored private var analysisTask: Task<Void, Never>?
     @ObservationIgnored private var analysisID = UUID()
     private(set) var transfer: PhotoTransfer?
-    var busy: Bool { isDeleting || transfer != nil }
+    var exportSource: ExportSource?
+    var busy: Bool { isDeleting || transfer != nil || exportSource != nil }
+    var canExport: Bool { !busy && !isScanning && deletePlan == nil && !snapshot.assets.isEmpty }
+    func showExport() {
+        guard canExport, let directory else { return }
+        exportSource = ExportSource(folder: directory, selected: selectedPhotos, visible: visible,
+                                    all: snapshot.assets, includeRaw: includeRaw)
+    }
+
     var selectedPhotos: [PhotoAsset] {
         if batch.ids.count <= 1 { return selectedAsset.map { [$0] } ?? [] }
         return visible.filter { batch.ids.contains($0.id) }
     }
-    func selectThumbnail(_ id: URL) {
+    func selectThumbnail(_ id: URL, modifiers flags: NSEvent.ModifierFlags = []) {
         guard canReview, let index = positions[id] else { return }
         if reference != nil {
-            if id == reference?.asset.id { swapComparison() }
-            else { select(id) }
+            let target: ComparisonSide? = flags.contains(.option) ? .left : flags.contains(.shift) ? .right : nil
+            chooseComparisonPhoto(id, on: target)
             return
         }
-        let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
         let next = batch.click(index, in: visible, focus: selection,
                                extend: flags.contains(.shift), toggle: flags.contains(.command))
         select(next, preservingBatch: true)
@@ -61,17 +74,28 @@ final class BrowserStore {
     func clearBatch() { batch.reset(selection) }
     private func editReviews(_ edit: (inout PhotoReview) -> Void) {
         guard canReview else { return }
+        let targets = snapshot.reviewTargets(for: selectedPhotos, syncToRaw: library.syncReviewsToRaw,
+                                             syncFromRaw: library.syncReviewsFromRaw)
+        let showRaw = includeRaw
         var excluded = Set<URL>()
-        for asset in selectedPhotos {
+        var newlyVisible = false
+        for asset in targets {
+            // Apply just the edited field to each file's own review.
             var mark = library.review(for: asset)
             edit(&mark)
             library.setReview(mark, for: asset)
-            if filter.usesReviews && !filter.matches(asset, review: mark, advice: report?.photos[asset.id]) {
-                excluded.insert(asset.id)
+            guard filter.usesReviews, !asset.isRaw || showRaw else { continue }
+            let matches = filter.matches(asset, review: mark, advice: report?.photos[asset.id])
+            if positions[asset.id] != nil {
+                if !matches { excluded.insert(asset.id) }
+            } else if matches {
+                newlyVisible = true
             }
         }
-        // Only edited photos can stop matching. Avoid rereading every other review.
-        if !excluded.isEmpty {
+        // A previously filtered-out companion may now qualify. Restore the scan order in that case.
+        if newlyVisible {
+            rebuildVisible()
+        } else if !excluded.isEmpty {
             let next = PhotoSelection.afterRemoving(excluded, from: visible, selected: selection)
             visible.removeAll { excluded.contains($0.id) }
             resolveSelection(next)
@@ -109,7 +133,7 @@ final class BrowserStore {
     private func resolveSelection(_ candidate: URL?, force: Bool = false) {
         var next = candidate
         if let reference {
-            if positions[reference.asset.id] == nil || visible.count < 2 { self.reference = nil }
+            if positions[reference.asset.id] == nil || visible.count < 2 { endComparison() }
             else if next == reference.asset.id { next = visible.first { $0.id != reference.asset.id }?.id }
         }
         let unchanged = selection == next && !force
@@ -121,20 +145,73 @@ final class BrowserStore {
         canReview && (reference != nil || (visible.count > 1 && photo != nil && batch.ids.count <= 2))
     }
     func toggleComparison() {
-        guard canCompare, let asset = selectedAsset else { return }
-        if reference != nil { reference = nil; requestZoom(.fit); return }
-        guard let photo, let other = batch.ids.first(where: { $0 != asset.id }) ?? neighbor(1) ?? neighbor(-1) else { return }
+        guard canCompare, let activePreview else { return }
+        if reference != nil { endComparison(); requestZoom(.fit); return }
+        guard let other = batch.ids.first(where: { $0 != selection }) ?? neighbor(1) ?? neighbor(-1) else { return }
         galleryExpanded = false
-        reference = (asset, photo)
+        comparisonID = UUID()
+        activeSide = .right
+        reference = activePreview
         select(other)
     }
-    func swapComparison() {
-        guard canReview, let old = reference, let asset = selectedAsset, let photo else { return }
-        reference = (asset, photo)
-        select(old.asset.id)
+
+    private func endComparison() {
+        reference = nil
+        activeSide = .right
+        activePreview?.isLocked = false
     }
+
+    func item(on side: ComparisonSide) -> PreviewItem? {
+        side == activeSide ? activePreview : reference
+    }
+
+    func activate(_ side: ComparisonSide) {
+        guard canReview, side != activeSide, let reference else { return }
+        self.reference = activePreview
+        activePreview = reference
+        activeSide = side
+        clearBatch()
+        canvasFocusRequest = UUID()
+        cancelPrefetch()
+        if let photo { prefetchNeighbor(after: photo) }
+    }
+
+    func swapComparison() {
+        guard canSwap else { return }
+        activeSide = activeSide.opposite
+        canvasFocusRequest = UUID()
+    }
+
+    func dropComparisonPhoto(_ id: URL, session: UUID, on side: ComparisonSide) -> Bool {
+        guard comparisonID == session, !galleryExpanded else { return false }
+        return chooseComparisonPhoto(id, on: side)
+    }
+
+    // A plain click on an existing photo focuses it. Explicitly sending it across swaps the pair.
+    @discardableResult
+    func chooseComparisonPhoto(_ id: URL, on target: ComparisonSide? = nil) -> Bool {
+        guard canReview, reference != nil, positions[id] != nil else { return false }
+        let side = target ?? (reference?.asset.id == id ? activeSide.opposite : activeSide)
+        if item(on: side)?.asset.id == id {
+            activate(side)
+            return true
+        }
+        guard item(on: side)?.isLocked == false else { return false }
+        if item(on: side.opposite)?.asset.id == id {
+            guard item(on: side.opposite)?.isLocked == false else { return false }
+            swapComparison()
+        }
+        activate(side)
+        select(id)
+        return true
+    }
+
+    var canSwap: Bool {
+        canReview && reference != nil && activePreview?.isLocked == false && reference?.isLocked == false
+    }
+
     private func neighbor(_ offset: Int) -> URL? {
-        guard offset != 0, let index = selectedIndex else { return nil }
+        guard activePreview?.isLocked != true, offset != 0, let index = selectedIndex else { return nil }
         var target = index + offset
         if visible.indices.contains(target), visible[target].id == reference?.asset.id { target += offset }
         return visible.indices.contains(target) ? visible[target].id : nil
@@ -188,7 +265,7 @@ final class BrowserStore {
     }
     private func resetFolder() {
         filter = PhotoFilter()
-        reference = nil
+        endComparison()
         resetAnalysis()
         snapshot = FolderSnapshot(assets: [])
         visible = []
@@ -242,15 +319,10 @@ final class BrowserStore {
         }
     }
     private var positions: [URL: Int] = [:]
-    private(set) var rawPreview: CGImage?
     private(set) var lastTrash: [TrashEntry] = []
     var canUndoTrash: Bool { !lastTrash.isEmpty && !busy && !isScanning && deletePlan == nil }
-    private(set) var selection: URL?
-    private(set) var photo: DecodedPhoto?
     private(set) var isScanning = false
-    private(set) var isLoading = false
     private(set) var isDeleting = false
-    private(set) var loadError: String?
     private(set) var scanError: String?
     var alert: BrowserAlert?
     var deletePlan: DeletePlan?
@@ -259,17 +331,13 @@ final class BrowserStore {
     var zoomPercent: Double = 100
     var isFit = true
     @ObservationIgnored private var scanTask: Task<Void, Never>?
-    @ObservationIgnored private var imageTask: Task<Void, Never>?
     @ObservationIgnored private var prefetchTask: Task<DecodedPhoto, Error>?
-    @ObservationIgnored private var previewTask: Task<Void, Never>?
     @ObservationIgnored private var prefetchKey: String?
     @ObservationIgnored private var direction = 1
     @ObservationIgnored private var lastSelectionTime: TimeInterval = 0
     @ObservationIgnored private var scanToken = DecodeCancellation()
-    @ObservationIgnored private var decodeToken = DecodeCancellation()
     @ObservationIgnored private var prefetchToken = DecodeCancellation()
     @ObservationIgnored private var scanRevision = UUID()
-    @ObservationIgnored private var decodeRevision = UUID()
     var folder: FolderEntry? { library.folder(folderID) }
     var location: FolderLocation? { folderID.flatMap { id in directory.map { FolderLocation(rootID: id, url: $0) } } }
     var directoryName: String? { directory?.lastPathComponent }
@@ -364,7 +432,7 @@ final class BrowserStore {
                 let previous = self.selectedAsset
                 if result.assets != self.snapshot.assets {
                     self.resetAnalysis()
-                    self.reference = nil
+                    self.endComparison()
                 }
                 self.snapshot = result
                 self.tree.update(directory, children: result.subdirectories)
@@ -415,60 +483,23 @@ final class BrowserStore {
             direction = next < old ? -1 : 1
         } else if selection == nil { direction = 1 }
 
-        imageTask?.cancel()
-        previewTask?.cancel()
-        decodeToken.cancel()
         let promoted = asset?.cacheKey == prefetchKey ? prefetchTask : nil
         if promoted == nil { cancelPrefetch() }
-        decodeToken = promoted == nil ? DecodeCancellation() : prefetchToken
+        let token = promoted == nil ? DecodeCancellation() : prefetchToken
         if promoted != nil { prefetchToken = DecodeCancellation() }
         prefetchTask = nil
         prefetchKey = nil
-        let revision = UUID()
-        decodeRevision = revision
-        selection = url
-        photo = nil
-        rawPreview = nil
-        loadError = nil
-        isLoading = false
         requestZoom(.fit)
-        guard let asset else { return }
+        guard let asset else { activePreview = nil; return }
         let now = ProcessInfo.processInfo.systemUptime
         let rapid = now - lastSelectionTime < 0.16
         lastSelectionTime = now
-        if let cached = ImagePipeline.shared.cachedPhoto(asset) {
-            display(cached, for: asset)
-            return
-        }
-        isLoading = true
-        if asset.isRaw { rawPreview = ImagePipeline.shared.cachedThumbnail(asset) }
-        if asset.isRaw && rawPreview == nil {
-            previewTask = Task { [weak self] in
-                let image = await ImagePipeline.shared.thumbnail(asset, forPreview: true)
-                guard let self, self.decodeRevision == revision, self.isLoading, !Task.isCancelled else { return }
-                self.rawPreview = image
-            }
-        }
-        let token = decodeToken
-        imageTask = Task { [weak self] in
-            do {
-                let result: DecodedPhoto
-                if let promoted {
-                    result = try await promoted.value
-                } else {
-                    if asset.isRaw && rapid { try await Task.sleep(for: .milliseconds(90)) }
-                    result = try await ImagePipeline.shared.load(asset, cancellation: token)
-                }
-                guard let self, !token.isCancelled, self.decodeRevision == revision else { return }
-                self.display(result, for: asset)
-            } catch is CancellationError {} catch {
-                guard let self, !token.isCancelled, self.decodeRevision == revision else { return }
-                self.previewTask?.cancel()
-                self.rawPreview = nil
-                self.isLoading = false
-                self.loadError = error.localizedDescription
-                CompatibilityStore.shared.recordFailure(asset)
-            }
+        let item = PreviewItem(asset: asset, token: token)
+        if url == selection { item.isLocked = activePreview?.isLocked ?? false }
+        activePreview = item
+        item.load(promoted: promoted, rapid: rapid) { [weak self] item in
+            guard let self, item === self.activePreview, let photo = item.photo else { return }
+            self.prefetchNeighbor(after: photo)
         }
     }
     private func cancelPrefetch() {
@@ -477,22 +508,14 @@ final class BrowserStore {
         prefetchTask = nil
         prefetchKey = nil
     }
-    private func display(_ result: DecodedPhoto, for asset: PhotoAsset) {
-        previewTask?.cancel()
-        rawPreview = nil
-        photo = result
-        isLoading = false
-        CompatibilityStore.shared.record(asset, photo: result)
-        prefetchNeighbor(after: result)
-    }
     private func prefetchNeighbor(after result: DecodedPhoto) {
         cancelPrefetch()
         prefetchToken = DecodeCancellation()
-        guard result.byteCost < ImagePipeline.shared.cacheBudget / 2,
-              result.byteCost * 2 + (reference?.photo.byteCost ?? 0) <= ImagePipeline.shared.cacheBudget,
+        guard reference?.photo != nil || reference == nil, result.byteCost < ImagePipeline.shared.cacheBudget / 2,
+              result.byteCost * 2 + (reference?.photo?.byteCost ?? 0) <= ImagePipeline.shared.cacheBudget,
               let index = selectedIndex, visible.indices.contains(index + direction) else { return }
         let next = visible[index + direction], token = prefetchToken
-        guard ImagePipeline.shared.cachedPhoto(next) == nil else { return }
+        guard next.id != reference?.asset.id, ImagePipeline.shared.cachedPhoto(next) == nil else { return }
         prefetchKey = next.cacheKey
         prefetchTask = Task {
             try await ImagePipeline.shared.load(next, cancellation: token, prefetch: true)

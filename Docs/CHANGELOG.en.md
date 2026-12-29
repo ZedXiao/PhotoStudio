@@ -4,6 +4,13 @@
 
 This log summarizes existing version notes. Linked original records preserve implementation and verification details in Chinese. The README and development guide describe current behavior.
 
+## 1.4.1 (build 19) — 2026-12-29
+
+- Press C to compare. Click either pane or use [ and ] to activate it. Drag thumbnails to either pane, Option-click for left, or Shift-click for right. Press S to swap. Pane locks prevent replacement while allowing reviews and deletion.
+- Press ⌘E to export originals by selection, list, picks or rating range. Preview counts and size. Existing files are skipped.
+- Ratings and flags sync between RAW files and matching images in the same folder. Both directions default to on and can be disabled independently. Only new edits sync.
+- Immersive mode shows filenames. Preview arrows appear on hover, clear of the floating EXIF and histogram panels. Press ⌘/ to search shortcuts.
+
 ## 1.4.0 (build 13) — 2026-12-29
 
 - Combine rating, flag, format and analysis filters. Changing a filter clears multi-selection.

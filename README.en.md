@@ -4,13 +4,22 @@
 
 A native macOS camera photo browser with a folder tree, full RAW decoding, and Liquid Glass UI. Built with SwiftUI, AppKit, ImageIO, Core Image, and bundled LibRaw 0.22.3, PhotoStudio browses photos in their original folders without importing them into a library.
 
-Published version: **1.4.0 (build 13)** · Minimum OS: **macOS 26.0** · Validated architecture: **Apple Silicon**. The application currently uses a primarily Chinese interface; this repository provides Chinese and English documentation.
+Published version: **1.4.1 (build 19)** · Minimum OS: **macOS 26.0** · Validated architecture: **Apple Silicon**. The application currently uses a primarily Chinese interface; this repository provides Chinese and English documentation.
+
+## New in 1.4.1
+
+- In Settings, control rating and flag sync from ordinary photos (JPEG, HEIC and others) to RAW and from RAW to ordinary photos independently. Both defaults are on. Each edit or clear affects only that field on matching files of the other type in the same folder, including hidden photos.
+- Use the export button or ⌘E to copy selected originals, the current list, picks or photos matching an exact, minimum or maximum star rating. Unrated images are excluded by default. Check counts and total bytes before exporting. Existing files are skipped.
+- EXIF and histogram panels float in the upper right, just inside the navigation arrow. Toggling them keeps the photo and arrows in place. Larger toolbar buttons have more space and wrap in narrow windows.
+- Click a photo or press `[` or `]` to activate the left or right pane. Drag filmstrip thumbnails into either pane, or Option-click for left and Shift-click for right. Press S to swap. Lock a pane to prevent replacement.
+- Preview arrows appear on hover. Press ⌘/ or use Settings or Help to search keyboard shortcuts and gestures.
+- Click the diagonal arrows to the right of 100% to enter immersive mode. Press Tab to exit. Each photo shows its filename at the bottom, including both photos in comparison view.
 
 ## New in 1.4.0
 
 - Combine rating, flag, format and analysis filters. Changing a filter clears multi-selection.
-- Command-click to toggle, Shift-click to extend, ⌘A to select the current list and ⇧⌘A to return to one photo. Apply ratings or flags in bulk. The More menu copies or moves selected originals without overwriting existing files. Batch trash includes only listed files. ⌘Z restores the last trash operation in this window. Folder moves cannot be undone.
-- Press C to pin a reference and compare another photo with synchronized zoom and pan. The arrow keys change the right image. Swap to review the other photo. I toggles the EXIF panel alongside the histogram (H).
+- Command-click to toggle, Shift-click to extend, ⌘A to select the current list and ⇧⌘A to return to one photo. Apply ratings or flags in bulk. The selection menu copies or moves selected originals without overwriting existing files. Batch trash includes only listed files. ⌘Z restores the last trash operation in this window. Folder moves cannot be undone.
+- Press C to compare photos with synchronized zoom and pan. The arrow keys change the active photo. I toggles the EXIF panel alongside the histogram (H).
 - Start local analysis with the sparkles button. Vision compares the 32 most recently active groups in file order. Aesthetics and local edge sharpness inform suggestions. Review individual groups, suggested picks and possible blur. Photos stay local and suggestions never modify files or manual ratings.
 
 Analysis uses thumbnails up to 512 pixels across, honors Include RAW and ignores other filters. Each visible format is evaluated independently. Results are held in memory until the folder or RAW scope changes, or a rescan finds changes. Distant matches can be missed. Use Space to verify sharpness at actual size, especially with haze, noise or shallow depth of field.
@@ -46,7 +55,7 @@ To upgrade from 1.2.7 or earlier, replace the application manually once. From 1.
 
 ## Download and install
 
-Download the DMG or ZIP from [GitHub Release v1.4.0](https://github.com/ZedXiao/PhotoStudio/releases/tag/v1.4.0), for **macOS 26.0+ and Apple Silicon (arm64)**. Open the DMG and drag PhotoStudio to Applications, or extract the ZIP and copy the app. Xcode is not required to run it. The release also includes SHA-256 checksums.
+Download the DMG or ZIP from [GitHub Release v1.4.1](https://github.com/ZedXiao/PhotoStudio/releases/tag/v1.4.1), for **macOS 26.0+ and Apple Silicon (arm64)**. Open the DMG and drag PhotoStudio to Applications, or extract the ZIP and copy the app. Xcode is not required to run it. The release also includes SHA-256 checksums.
 
 **Signing and notarization: this version is ad hoc signed. It is not Apple Developer ID signed and has not been notarized by Apple.**
 
@@ -115,6 +124,6 @@ Full decoding runs serially, prioritizes the selected photo, reuses a single dir
 | All documentation and historical verification | [文档索引](Docs/README.md) | [Documentation index](Docs/README.md) |
 | Dependencies, source, and licenses | [第三方声明 / Third-party notices](Docs/Third-Party-Notices.md) | [Dependency provenance](Vendor/README.md) |
 
-The SwiftPM package provides the `PhotoStudio` application and the `PhotoStudioProbe` validation tool. Its **28 core tests** cover scanning, pairing, deletion, selection, EXIF orientation, preferences, trackpad events, and a 512 KiB worker-stack regression. RAW download and validation commands are in the development guide.
+The SwiftPM package provides the `PhotoStudio` application and the `PhotoStudioProbe` validation tool. Its tests cover comparison, scanning, pairing, deletion, selection, EXIF orientation, preferences, trackpad events, and a 512 KiB worker-stack regression. RAW download and validation commands are in the development guide.
 
 LibRaw is used under its CDDL 1.0 option. Upstream copyright, license texts, and corresponding source are retained in the repository and application resources. No project-wide license has been specified for PhotoStudio's own code; see [third-party notices](Docs/Third-Party-Notices.md) for dependency licensing scope.

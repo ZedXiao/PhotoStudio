@@ -132,8 +132,9 @@ struct CullingStatus: View {
     var body: some View {
         HStack(spacing: 12) {
             if browser.reference != nil {
-                Label("同步对比 · 操作右图", systemImage: "link")
-                Button("交换", action: browser.swapComparison).disabled(browser.photo == nil)
+                Label("同步对比 · 操作\(browser.activeSide.title)", systemImage: "link")
+                    .help("点击选择操作侧，或按 [ 和 ] 切换。拖入缩略图可换图。")
+                Button("交换", action: browser.swapComparison).disabled(!browser.canSwap).help("交换左右照片（S）")
                 Button("退出对比", action: browser.toggleComparison)
             } else if browser.batch.ids.count > 1 {
                 Text("已选 \(browser.batch.ids.count) 张").fontWeight(.semibold)
@@ -169,11 +170,12 @@ struct ExifPanel: View {
             Text(name).foregroundStyle(.secondary).frame(width: 50, alignment: .leading)
             Text(value.isEmpty ? "—" : value).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .trailing).multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
         }.font(.callout)
     }
     var body: some View {
         let info = photo.metadata
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text("EXIF 与文件").font(.headline)
                 Spacer()
@@ -187,7 +189,15 @@ struct ExifPanel: View {
             row("拍摄", info.capturedAt)
             row("相机", info.camera)
             row("镜头", info.lens)
-            row("曝光", info.exposureDescription)
-        }.padding(14).frame(width: 254).glassEffect(.regular, in: .rect(cornerRadius: 18))
+            if let focal = info.focalLength, focal > 0 { row("焦距", String(format: "%.1f mm", focal)) }
+            if let aperture = info.aperture, aperture > 0 { row("光圈", String(format: "ƒ/%.1f", aperture)) }
+            if let time = info.shutter, time > 0 {
+                row("快门", time < 1 ? String(format: "1/%.0f s", 1/time) : String(format: "%.1f s", time))
+            }
+            if let iso = info.iso, iso > 0 { row("ISO", String(format: "%.0f", iso)) }
+            if [info.focalLength, info.aperture, info.shutter, info.iso].allSatisfy({ ($0 ?? 0) <= 0 }) {
+                row("曝光", "—")
+            }
+        }.padding(14).frame(width: 280).glassEffect(.regular, in: .rect(cornerRadius: 18))
     }
 }

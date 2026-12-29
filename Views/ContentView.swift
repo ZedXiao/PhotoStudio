@@ -6,11 +6,17 @@ struct ContentView: View {
     @State private var comparison = ComparisonLink()
     @State private var started = false
     @State private var dropTargeted = false
+    @State private var hoveringPreview = false
+    @State private var dropSide: ComparisonSide?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("showFilmstrip") private var showFilmstrip = true
     @AppStorage("thumbnailSize") private var thumbnailSize = 100.0
     @AppStorage("canvasBackground") private var background = CanvasBackground.system
     @State private var columns: NavigationSplitViewVisibility = .all
+
+    private var canvasColor: Color {
+        browser.immersive && background == .system ? .black : background.color
+    }
 
     var body: some View {
         NavigationSplitView(columnVisibility: Binding(
@@ -28,13 +34,21 @@ struct ContentView: View {
                 }
                 .padding(browser.immersive ? 0 : 12)
             }
+            .ignoresSafeArea(.container, edges: browser.immersive ? .top : [])
+        }
+        .ignoresSafeArea(.container, edges: browser.immersive ? .top : [])
+        .background {
+            if browser.immersive { canvasColor.ignoresSafeArea() }
         }
         .navigationTitle(browser.directoryName ?? "PhotoStudio")
         .toolbar { toolbar }
         .toolbarVisibility(browser.immersive ? .hidden : .automatic, for: .windowToolbar)
-        .toolbarBackgroundVisibility(.automatic, for: .windowToolbar)
+        .toolbarBackgroundVisibility(browser.immersive ? .hidden : .automatic, for: .windowToolbar)
         .frame(minWidth: 990, minHeight: 650)
-        .focusedSceneValue(\.photoBrowser, browser)
+        .focusedSceneValue(\.photoBrowser, browser.exportSource == nil ? browser : nil)
+        .sheet(item: $browser.exportSource, onDismiss: { browser.canvasFocusRequest = UUID() }) { source in
+            ExportSheet(source: source, defaults: browser.library.defaults)
+        }
         .disabled(browser.deletePlan != nil || browser.transfer != nil)
         .accessibilityHidden(browser.deletePlan != nil)
         .overlay {
@@ -88,32 +102,34 @@ struct ContentView: View {
                     canvases
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background {
-                            if browser.photo != nil || browser.rawPreview != nil {
-                                (browser.immersive && background == .system ? Color.black : background.color)
-                            }
+                            if browser.immersive || browser.reference != nil || browser.photo != nil || browser.activePreview?.rawPreview != nil { canvasColor }
                         }
                         .backgroundExtensionEffect(isEnabled: browser.photo != nil && background == .system && !browser.immersive)
-                        .overlay {
-                            if !expanded && !browser.immersive { previewNavigation }
-                        }
                         .overlay(alignment: .topTrailing) {
-                            if (browser.showHistogram || browser.showInfo), !browser.immersive, !expanded,
+                            if !expanded && !browser.immersive && (browser.showHistogram || browser.showInfo),
                                let photo = browser.photo, let asset = browser.selectedAsset {
-                                ScrollView {
-                                    VStack(spacing: 10) {
-                                        if browser.showHistogram {
-                                            HistogramView(photo: photo, imageID: asset.cacheKey) { browser.showHistogram = false }
-                                        }
-                                        if browser.showInfo {
-                                            ExifPanel(asset: asset, photo: photo) { browser.showInfo = false }
-                                        }
-                                    }.padding(12)
-                                }
-                                .frame(width: 280)
-                                .scrollBounceBehavior(.basedOnSize)
+                                inspector(photo: photo, asset: asset)
+                                    // In comparison, keep the pane labels and locks clickable.
+                                    .padding(.top, browser.reference == nil ? 12 : 50)
+                                    .padding(.bottom, 12)
+                                    // Leave the 40 pt navigation button and a gap outside the panel.
+                                    .padding(.trailing, Self.navigationInset + 40 + 12)
+                            }
+                        }
+                        .overlay {
+                            if !expanded && !browser.immersive && hoveringPreview && dropSide == nil {
+                                previewNavigation
+                            }
+                        }
+                        .overlay(alignment: .top) {
+                            if browser.immersive {
+                                Color.clear.frame(height: 16).contentShape(Rectangle())
+                                    .gesture(WindowDragGesture()).allowsWindowActivationEvents(true)
+                                    .accessibilityHidden(true)
                             }
                         }
                         .clipped()
+                        .onHover { hoveringPreview = $0 }
                         .disabled(expanded)
                         .allowsHitTesting(!expanded)
                         .accessibilityHidden(expanded)
@@ -130,6 +146,27 @@ struct ContentView: View {
             }
         }
     }
+
+    private static let navigationInset: CGFloat = 18
+
+    private func inspector(photo: DecodedPhoto, asset: PhotoAsset) -> some View {
+        let panels = VStack(spacing: 12) {
+            if browser.showHistogram {
+                HistogramView(photo: photo, imageID: asset.cacheKey) { browser.showHistogram = false }
+            }
+            if browser.showInfo {
+                ExifPanel(asset: asset, photo: photo) { browser.showInfo = false }
+            }
+        }
+        // Keep the canvas below short panels available for zooming and swiping.
+        return ViewThatFits(in: .vertical) {
+            panels.fixedSize(horizontal: false, vertical: true)
+            ScrollView { panels }
+                .scrollBounceBehavior(.basedOnSize)
+        }
+        .frame(width: 284)
+    }
+
     private func toggleGallery() {
         setGalleryExpanded(!browser.galleryExpanded)
     }
@@ -154,7 +191,7 @@ struct ContentView: View {
                 .accessibilityLabel("预览下一张").accessibilityIdentifier("previewNext")
             }
             .buttonStyle(.glass).buttonBorderShape(.circle)
-            .padding(.horizontal, 18)
+            .padding(.horizontal, Self.navigationInset)
         }
     }
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -180,6 +217,12 @@ struct ContentView: View {
             Button { browser.requestZoom(.fit) } label: { Label("适应窗口", systemImage: "arrow.down.right.and.arrow.up.left") }
                 .help("适应窗口（⌘0）").disabled(browser.photo == nil || browser.galleryExpanded)
             Button("100%") { browser.requestZoom(.actual) }.font(.system(size: 11, design: .monospaced)).help("实际像素大小（⌘1）").disabled(browser.photo == nil || browser.galleryExpanded)
+            Button(action: browser.toggleImmersive) {
+                Label("进入沉浸模式", systemImage: "arrow.up.left.and.arrow.down.right")
+            }
+            .disabled(!browser.canReview)
+            .help("进入沉浸模式（Tab），再按 Tab 退出")
+            .accessibilityIdentifier("enterImmersive")
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) {
@@ -190,52 +233,117 @@ struct ContentView: View {
     }
     private var canvases: some View {
         HStack(spacing: 0) {
-            if let pin = browser.reference {
-                PhotoCanvas(image: pin.photo.image, imageID: pin.asset.cacheKey, request: browser.zoomRequest,
-                            focusRequest: browser.canvasFocusRequest, onZoom: { _, _ in },
-                            onNavigate: browser.move, onDelete: browser.askDelete, onImmersive: browser.toggleImmersive, onSelectAll: browser.selectAll,
-                            link: comparison, isReference: true)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay(alignment: .topLeading) {
-                        if !browser.immersive {
-                            Label(pin.asset.name, systemImage: "pin.fill")
-                                .lineLimit(1).truncationMode(.middle).font(.caption)
-                                .padding(8).background(.regularMaterial, in: Capsule()).padding(10)
-                        }
-                    }
+            if browser.reference != nil {
+                comparisonPane(.left)
                 Divider()
+                comparisonPane(.right)
+            } else {
+                photoPane(.right)
             }
-            preview.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
-    @ViewBuilder private var preview: some View {
-        if let photo = browser.photo, let asset = browser.selectedAsset {
-            PhotoCanvas(image: photo.image, imageID: asset.cacheKey, request: browser.zoomRequest, focusRequest: browser.canvasFocusRequest,
-                        onZoom: { percent, fit in browser.zoomPercent = percent; browser.isFit = fit },
-                        onNavigate: browser.move, onDelete: browser.askDelete, onImmersive: browser.toggleImmersive, onSelectAll: browser.selectAll,
-                        link: browser.reference == nil ? nil : comparison)
-        } else if let image = browser.rawPreview {
-            Image(decorative: image, scale: 1).resizable().scaledToFit().padding(32)
-                .overlay(alignment: .bottom) {
-                    Text("临时预览 · 正在解码 RAW 原图…").font(.caption)
-                        .padding(.horizontal, 12).padding(.vertical, 6).background(.regularMaterial, in: Capsule())
+
+    private func comparisonPane(_ side: ComparisonSide) -> some View {
+        let item = browser.item(on: side)
+        let targeted = dropSide == side
+        let active = browser.activeSide == side
+        return photoPane(side)
+            .contentShape(Rectangle())
+            .overlay(alignment: .topLeading) {
+                if let item, !browser.immersive {
+                    HStack(spacing: 6) {
+                        Button { item.isLocked.toggle() } label: {
+                            Image(systemName: item.isLocked ? "lock.fill" : "lock.open")
+                                .frame(width: 22, height: 22).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(item.isLocked ? "允许换图" : "锁定此侧，防止换图")
+                        .accessibilityLabel(item.isLocked ? "解锁\(side.title)" : "锁定\(side.title)")
+                        Button { browser.activate(side) } label: {
+                            Text("\(side.badge)  \(item.asset.name)")
+                                .lineLimit(1).truncationMode(.middle)
+                        }.buttonStyle(.plain)
+                    }
+                    .font(.caption.weight(.medium))
+                    .padding(.leading, 4).padding(.trailing, 10).padding(.vertical, 3)
+                    .background(.regularMaterial, in: Capsule()).padding(10)
                 }
-        } else if browser.isLoading {
-            VStack(spacing: 14) {
-                ProgressView().controlSize(.regular)
-                Text(browser.selectedAsset?.isRaw == true ? "正在解码 RAW 原图…" : "正在打开照片…").font(.system(size: 12)).foregroundStyle(.secondary)
-                Text(browser.selectedAsset?.name ?? "").font(.system(size: 10, design: .monospaced)).foregroundStyle(.tertiary)
             }
-        } else if let error = browser.loadError {
-            VStack(spacing: 15) {
-                Image(systemName: "photo.badge.exclamationmark").font(.system(size: 36, weight: .light)).foregroundStyle(.secondary)
-                Text("暂时无法显示这张照片").font(.title3.weight(.semibold))
-                Text(error).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 490).textSelection(.enabled)
-                HStack {
-                    Button("重新尝试") { browser.select(browser.selection, force: true) }
-                    if browser.canNext { Button("查看下一张") { browser.move(1) }.buttonStyle(.glassProminent) }
-                }.padding(.top, 6)
-            }.padding(30)
+            .overlay {
+                Rectangle().strokeBorder(targeted || active ? Color.blue : .clear, lineWidth: targeted ? 4 : 2)
+                    .allowsHitTesting(false)
+            }
+            .dropDestination(for: ComparisonDrag.self) { payloads, _ in
+                dropSide = nil
+                guard let payload = payloads.first, payloads.count == 1 else { return false }
+                return browser.dropComparisonPhoto(payload.id, session: payload.session, on: side)
+            } isTargeted: { inside in
+                if inside && item?.isLocked == false { dropSide = side }
+                else if dropSide == side { dropSide = nil }
+            }
+    }
+
+    private func photoPane(_ side: ComparisonSide) -> some View {
+        let item = browser.item(on: side)
+        return preview(item, side: side)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 8) {
+                    if item?.rawPreview != nil {
+                        Text("临时预览 · 正在解码 RAW 原图…").font(.caption)
+                            .padding(.horizontal, 12).padding(.vertical, 6).background(.regularMaterial, in: Capsule())
+                    }
+                    if browser.immersive, let item { immersiveFilename(item.asset.name) }
+                }
+                .allowsHitTesting(false)
+            }
+    }
+
+    private func immersiveFilename(_ name: String) -> some View {
+        Text(verbatim: name)
+            .font(.system(size: 12, weight: .medium)).monospacedDigit()
+            .lineLimit(1).truncationMode(.middle)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(.black.opacity(0.65), in: Capsule())
+            .padding(.horizontal, 20).padding(.bottom, 16)
+            .allowsHitTesting(false)
+    }
+
+    @ViewBuilder private func preview(_ item: PreviewItem?, side: ComparisonSide) -> some View {
+        if let item, let photo = item.photo {
+            PhotoCanvas(image: photo.image, imageID: item.asset.cacheKey, request: browser.zoomRequest,
+                        focusRequest: browser.canvasFocusRequest, onZoom: { percent, fit in browser.zoomPercent = percent; browser.isFit = fit },
+                        onNavigate: browser.move, onDelete: browser.askDelete, onImmersive: browser.toggleImmersive, onSelectAll: browser.selectAll, immersive: browser.immersive,
+                        link: browser.reference == nil ? nil : comparison, side: side, isActive: browser.activeSide == side,
+                        onActivate: { browser.activate(side) })
+        } else if let item {
+            ZStack {
+                Color.clear.contentShape(Rectangle()).onTapGesture { browser.activate(side) }
+                if let image = item.rawPreview {
+                    Image(decorative: image, scale: 1).resizable().scaledToFit().padding(32).allowsHitTesting(false)
+                } else if let error = item.loadError {
+                    VStack(spacing: 15) {
+                        Image(systemName: "photo.badge.exclamationmark").font(.system(size: 36, weight: .light)).foregroundStyle(.secondary)
+                        Text("暂时无法显示这张照片").font(.title3.weight(.semibold))
+                        Text(error).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 490).textSelection(.enabled)
+                        HStack {
+                            Button("重新尝试") { browser.activate(side); browser.select(item.asset.id, force: true) }
+                            if browser.activeSide == side && browser.canNext {
+                                Button("查看下一张") { browser.move(1) }.buttonStyle(.glassProminent)
+                            }
+                        }.padding(.top, 6)
+                    }.padding(30)
+                } else {
+                    VStack(spacing: 14) {
+                        ProgressView().controlSize(.regular)
+                        Text(item.asset.isRaw ? "正在解码 RAW 原图…" : "正在打开照片…").font(.system(size: 12)).foregroundStyle(.secondary)
+                        if !browser.immersive {
+                            Text(item.asset.name).font(.system(size: 10, design: .monospaced)).foregroundStyle(.tertiary)
+                        }
+                    }.allowsHitTesting(false)
+                }
+            }
         } else if browser.isScanning {
             ProgressView("正在读取文件夹…").font(.callout)
         } else if let error = browser.scanError {

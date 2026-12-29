@@ -2,6 +2,7 @@ import SwiftUI
 import PhotoStudioCore
 
 struct GeneralSettingsView: View {
+    @Bindable private var library = LibraryStore.shared
     @AppStorage("showFilmstrip") private var showFilmstrip = true
     @AppStorage("showCameraMetadata") private var showCameraMetadata = true
     @AppStorage("canvasBackground") private var background = CanvasBackground.system
@@ -16,12 +17,24 @@ struct GeneralSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("浏览") {
+                Button { openWindow(id: "shortcuts") } label: {
+                    Label("查看快捷键…", systemImage: "keyboard")
+                }.accessibilityIdentifier("showShortcuts")
                 Picker("预览背景", selection: $background) {
                     ForEach(CanvasBackground.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 LabeledContent("缩略图大小") { ThumbnailSizeSlider() }
                 Toggle("显示底部缩略图栏", isOn: $showFilmstrip)
                 Toggle("显示相机与拍摄参数", isOn: $showCameraMetadata)
+            }
+            Section("选片 · 同步星级和标记") {
+                Toggle("普通照片 → RAW", isOn: $library.syncReviewsToRaw)
+                    .accessibilityIdentifier("syncReviewsToRaw")
+                Toggle("RAW → 普通照片", isOn: $library.syncReviewsFromRaw)
+                    .accessibilityIdentifier("syncReviewsFromRaw")
+                Text("按所选方向同步星级、保留和淘汰标记，包括清除操作。RAW 与同目录下同名的 JPG、HEIC 等照片配对，隐藏或筛选时也会同步。")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Section("RAW 预览") {
                 LabeledContent("主预览", value: "先显示临时预览，再完整解码")

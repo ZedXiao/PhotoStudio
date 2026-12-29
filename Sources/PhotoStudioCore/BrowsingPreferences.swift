@@ -12,6 +12,14 @@ public struct DirectoryPreferences: Codable, Equatable, Sendable {
 public final class BrowsingPreferences {
     private let defaults: UserDefaults
     public init(defaults: UserDefaults) { self.defaults = defaults }
+    public var syncReviewsToRaw: Bool {
+        get { defaults.object(forKey: "syncReviewsToRaw") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "syncReviewsToRaw") }
+    }
+    public var syncReviewsFromRaw: Bool {
+        get { defaults.object(forKey: "syncReviewsFromRaw") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "syncReviewsFromRaw") }
+    }
     public var deleteCompanionRaw: Bool {
         get { defaults.bool(forKey: "deleteCompanionRaw") }
         set { defaults.set(newValue, forKey: "deleteCompanionRaw") }

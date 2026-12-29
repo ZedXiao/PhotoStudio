@@ -15,11 +15,13 @@ extension PhotoAsset {
 public enum PhotoTransfer: String, Sendable {
     case copy = "复制", move = "移动"
 
-    public func execute(_ assets: [PhotoAsset], to folder: URL) -> (completed: [PhotoAsset], failures: [TrashFailure]) {
+    public func execute(_ assets: [PhotoAsset], to folder: URL,
+                        progress: ((Int) -> Void)? = nil) -> (completed: [PhotoAsset], failures: [TrashFailure]) {
         let files = FileManager.default
         var completed: [PhotoAsset] = []
         var failures: [TrashFailure] = []
         for asset in assets {
+            if Task.isCancelled { break }
             do {
                 try asset.validateSource()
                 let destination = folder.appendingPathComponent(asset.name)
@@ -32,6 +34,7 @@ public enum PhotoTransfer: String, Sendable {
             } catch {
                 failures.append(TrashFailure(name: asset.name, reason: error.localizedDescription))
             }
+            progress?(completed.count + failures.count)
         }
         return (completed, failures)
     }

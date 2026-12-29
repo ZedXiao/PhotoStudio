@@ -18,6 +18,10 @@ struct PhotoStudioApp: App {
         }
 
         Settings { GeneralSettingsView() }.defaultAppStorage(LibraryStore.shared.defaults)
+        Window("快捷键与手势", id: "shortcuts") {
+            ShortcutGuideView()
+        }
+        .defaultSize(width: 530, height: 610)
         Window("RAW 相机兼容", id: "compatibility") {
             CameraSupportView()
         }

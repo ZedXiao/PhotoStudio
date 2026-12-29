@@ -25,8 +25,11 @@ struct PhotoCanvas: NSViewRepresentable {
     let onImmersive: () -> Void
 
     let onSelectAll: () -> Void
+    let immersive: Bool
     var link: ComparisonLink?
-    var isReference = false
+    let side: ComparisonSide
+    let isActive: Bool
+    let onActivate: () -> Void
 
     func makeNSView(context: Context) -> PhotoScrollView {
         let view = PhotoScrollView()
@@ -34,29 +37,43 @@ struct PhotoCanvas: NSViewRepresentable {
         return view
     }
     func updateNSView(_ view: PhotoScrollView, context: Context) {
+        view.immersive = immersive
         view.onSelectAll = onSelectAll
         view.link = link
-        view.isReference = isReference
-        if isReference { link?.left = view } else { link?.right = view }
+        let gainedFocus = isActive && !view.isActive
+        view.isActive = isActive
+        view.onActivate = onActivate
+        if side == .left { link?.left = view } else { link?.right = view }
         view.onZoom = onZoom; view.onNavigate = onNavigate; view.onDelete = onDelete
         view.onImmersive = onImmersive
         view.interactionsEnabled = isEnabled
         view.setImage(image, id: imageID)
-        if !isReference, isEnabled, view.lastFocusRequest != focusRequest {
+        if gainedFocus { view.reportCurrentZoom() }
+        if isActive, isEnabled, view.lastFocusRequest != focusRequest {
             view.lastFocusRequest = focusRequest
             DispatchQueue.main.async { [weak view] in
-                guard let view, view.interactionsEnabled else { return }
+                guard let view, view.isActive, view.interactionsEnabled else { return }
                 view.window?.makeFirstResponder(view)
             }
         }
-        if !isReference, view.lastRequest != request.id {
+        if view.lastRequest != request.id {
             view.lastRequest = request.id
-            DispatchQueue.main.async { [weak view] in view?.perform(request.command) }
+            if isActive {
+                DispatchQueue.main.async { [weak view] in
+                    guard let view, view.isActive, view.lastRequest == request.id else { return }
+                    view.perform(request.command)
+                }
+            }
         }
     }
 }
 
 private final class CenteredClipView: NSClipView {
+    // The margins around a fitted portrait belong to the same comparison pane.
+    override func mouseDown(with event: NSEvent) {
+        enclosingScrollView?.mouseDown(with: event)
+    }
+
     override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
         var rect = super.constrainBoundsRect(proposed)
         guard let document = documentView else { return rect }
@@ -76,8 +93,12 @@ final class PhotoScrollView: NSScrollView {
     private var lastReported: (Double, Bool)?
     private var swipeTracker = PhotoSwipeTracker()
     private var lastSwipeNavigationTime = -Double.infinity
+    var immersive = false {
+        didSet { if immersive != oldValue && fitMode { fit() } }
+    }
     weak var link: ComparisonLink?
-    var isReference = false
+    var isActive = false
+    var onActivate: (() -> Void)?
     var lastRequest: UUID?
     var lastFocusRequest: UUID?
     var onImmersive: (() -> Void)?
@@ -126,7 +147,7 @@ final class PhotoScrollView: NSScrollView {
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = self.window else { return }
             if self.fitMode { self.fit() }
-            if self.interactionsEnabled && !self.isReference { window.makeFirstResponder(self) }
+            if self.interactionsEnabled && self.isActive { window.makeFirstResponder(self) }
         }
     }
     func setImage(_ image: CGImage, id: String) {
@@ -137,7 +158,7 @@ final class PhotoScrollView: NSScrollView {
         resizeDocument(); fitMode = true
         DispatchQueue.main.async { [weak self] in
             self?.fit()
-            if let self, self.interactionsEnabled, !self.isReference { self.window?.makeFirstResponder(self) }
+            if let self, self.interactionsEnabled, self.isActive { self.window?.makeFirstResponder(self) }
         }
     }
     private func resizeDocument() {
@@ -191,7 +212,9 @@ final class PhotoScrollView: NSScrollView {
         guard pixelSize.width > 0, contentView.frame.width > 0, contentView.frame.height > 0 else { return }
         fitMode = true
         let size = imageView.frame.size
-        let factor = max(0.005, min(1, min(max(1, contentView.frame.width - 64) / size.width, max(1, contentView.frame.height - 64) / size.height)))
+        let margin: CGFloat = immersive ? 0 : 64
+        let factor = max(0.005, min(1, min(max(1, contentView.frame.width - margin) / size.width,
+                                           max(1, contentView.frame.height - margin) / size.height)))
         if abs(magnification - factor) > 0.00001 { setMagnification(factor, centeredAt: NSPoint(x: size.width / 2, y: size.height / 2)) }
         // Recenter both axes explicitly after magnification, including narrow portrait images.
         var centered = contentView.bounds
@@ -233,13 +256,24 @@ final class PhotoScrollView: NSScrollView {
         lastSwipeNavigationTime = event.timestamp
         onNavigate?(event.deltaX < 0 ? 1 : -1)
     }
+    func reportCurrentZoom() {
+        lastReported = nil
+        report()
+    }
     private func report() {
         let value = Double(magnification * 100), fit = fitMode
         if let lastReported, abs(lastReported.0 - value) < 0.01 && lastReported.1 == fit { return }
         lastReported = (value, fit)
-        DispatchQueue.main.async { [weak self] in self?.onZoom?(value, fit) }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isActive else { return }
+            self.onZoom?(value, fit)
+        }
     }
-    override func mouseDown(with event: NSEvent) { if interactionsEnabled { window?.makeFirstResponder(self) } }
+    override func mouseDown(with event: NSEvent) {
+        guard interactionsEnabled else { return }
+        onActivate?()
+        window?.makeFirstResponder(self)
+    }
     private func beginInspection() {
         guard inspection == nil, let window else { return }
         defer { link?.sync(from: self) }
@@ -309,7 +343,7 @@ private final class CanvasImageView: NSView {
     override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
     override func mouseDown(with event: NSEvent) {
         guard let canvas, canvas.interactionsEnabled else { return }
-        window?.makeFirstResponder(canvas)
+        canvas.mouseDown(with: event)
         if event.clickCount == 2 { canvas.toggleActual(); return }
         dragStart = event.locationInWindow; scrollStart = canvas.contentView.bounds.origin
         NSCursor.closedHand.push()
