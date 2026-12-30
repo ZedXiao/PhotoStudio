@@ -2,6 +2,22 @@ import Foundation
 import Observation
 import PhotoStudioCore
 
+enum ReviewAdvanceTiming: String, CaseIterable {
+    case both, either, rating, flag
+
+    func shouldAdvance(from previous: PhotoReview, to current: PhotoReview) -> Bool {
+        let rated = current.stars > 0 && current.stars != previous.stars
+        let flagged = current.flag != .none && current.flag != previous.flag
+        switch self {
+        case .both:
+            return current.stars > 0 && current.flag != .none && (previous.stars == 0 || previous.flag == .none)
+        case .either: return rated || flagged
+        case .rating: return rated
+        case .flag: return flagged
+        }
+    }
+}
+
 @MainActor @Observable
 final class LibraryStore {
     static let shared = LibraryStore()
@@ -11,6 +27,13 @@ final class LibraryStore {
     @ObservationIgnored private let preferences: BrowsingPreferences
     private(set) var directoryPreferences: [String: DirectoryPreferences]
     private var reviewRevision = 0
+    private let counters = NSHashTable<ReviewProgress>.weakObjects()
+    func observe(_ progress: ReviewProgress) { counters.add(progress) }
+    var autoAdvance: Bool { didSet { defaults.set(autoAdvance, forKey: "autoAdvance") } }
+    var advanceTiming: ReviewAdvanceTiming { didSet { defaults.set(advanceTiming.rawValue, forKey: "advanceTiming") } }
+    var groupRaw: Bool { didSet { defaults.set(groupRaw, forKey: "groupRaw") } }
+    var syncPairView: Bool { didSet { defaults.set(syncPairView, forKey: "syncPairView") } }
+    var syncQuadView: Bool { didSet { defaults.set(syncQuadView, forKey: "syncQuadView") } }
     @ObservationIgnored private var reviewCache: [PhotoAsset: PhotoReview] = [:]
     func review(for asset: PhotoAsset) -> PhotoReview {
         _ = reviewRevision
@@ -24,7 +47,9 @@ final class LibraryStore {
         reviewCache[asset] = mark
     }
     func setReview(_ mark: PhotoReview, for asset: PhotoAsset) {
-        guard review(for: asset) != mark else { return }
+        let previous = review(for: asset)
+        guard previous != mark else { return }
+        for counter in counters.allObjects { counter.update(asset, from: previous, to: mark) }
         cacheReview(mark, for: asset)
         mark.save(asset, to: defaults)
         reviewRevision += 1
@@ -43,6 +68,13 @@ final class LibraryStore {
     init(defaults storage: UserDefaults? = nil) {
         defaults = storage ?? (ProcessInfo.processInfo.arguments.contains("--isolated")
             ? UserDefaults(suiteName: "app.photostudio.qa")! : .standard)
+        autoAdvance = defaults.bool(forKey: "autoAdvance")
+        let legacyBoth = defaults.object(forKey: "requireBothReviews") as? Bool ?? true
+        advanceTiming = defaults.string(forKey: "advanceTiming").flatMap(ReviewAdvanceTiming.init(rawValue:))
+            ?? (legacyBoth ? .both : .either)
+        groupRaw = defaults.bool(forKey: "groupRaw")
+        syncPairView = defaults.object(forKey: "syncPairView") as? Bool ?? true
+        syncQuadView = defaults.object(forKey: "syncQuadView") as? Bool ?? true
         preferences = BrowsingPreferences(defaults: defaults)
         directoryPreferences = preferences.directories
         syncReviewsToRaw = preferences.syncReviewsToRaw

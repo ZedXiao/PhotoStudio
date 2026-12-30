@@ -4,6 +4,13 @@
 
 This log summarizes existing version notes. Linked original records preserve implementation and verification details in Chinese. The README and development guide describe current behavior.
 
+## 1.6.0 (build 25) — 2026-12-30
+
+- Press G to compare four photos and D to switch panes. Zoom and pan follow the display refresh cycle. Two-photo and four-photo comparisons have independent sync switches, both on by default.
+- Press F to inspect eyes and faces at 100% using on-device detection. Press J to highlight clipped channels in red and deep shadows in blue. The overlay reflects the rendered preview and cannot establish RAW sensor clipping.
+- Choose to advance after rating, flagging, either action or both. Auto-advance skips companions synced by the edit. Manual navigation still visits each visible file.
+- Group matching RAW and standard files, click the progress count to filter photos, or press ⌘/ to customize shortcuts. Grouping and auto-advance default to off.
+
 ## 1.4.1 (build 19) — 2026-12-29
 
 - Press C to compare. Click either pane or use [ and ] to activate it. Drag thumbnails to either pane, Option-click for left, or Shift-click for right. Press S to swap. Pane locks prevent replacement while allowing reviews and deletion.

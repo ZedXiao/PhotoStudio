@@ -7,6 +7,7 @@ public struct PhotoHistogram: Sendable {
     public private(set) var blue = Array(repeating: 0, count: 256)
     public private(set) var luma = Array(repeating: 0, count: 256)
     public private(set) var clipped = 0
+    public private(set) var shadows = 0
     public private(set) var samples = 0
 
     /// Bounded, nearest-neighbor sample of the displayed sRGB conversion.
@@ -33,7 +34,9 @@ public struct PhotoHistogram: Sendable {
                 result.blue[b] += 1
                 result.luma[(2126*r + 7152*g + 722*b + 5000)/10000] += 1
                 result.samples += 1
-                if max(r, g, b) == 255 { result.clipped += 1 }
+                let peak = max(r, g, b)
+                if peak == Int(bytes[i+3]) { result.clipped += 1 }
+                if peak * 255 <= 5 * Int(bytes[i+3]) { result.shadows += 1 }
             }
         }
         return result

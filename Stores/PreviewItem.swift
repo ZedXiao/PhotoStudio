@@ -2,12 +2,34 @@ import AppKit
 import Observation
 import PhotoStudioCore
 
-enum ComparisonSide {
-    case left, right
+enum ComparisonSide: CaseIterable {
+    case left, right, lowerLeft, lowerRight
 
-    var opposite: Self { self == .left ? .right : .left }
-    var badge: String { self == .left ? "L" : "R" }
-    var title: String { self == .left ? "左图" : "右图" }
+    var isLower: Bool { self == .lowerLeft || self == .lowerRight }
+    var opposite: Self {
+        switch self {
+        case .left: .right
+        case .right: .left
+        case .lowerLeft: .lowerRight
+        case .lowerRight: .lowerLeft
+        }
+    }
+    var badge: String {
+        switch self {
+        case .left: "L"
+        case .right: "R"
+        case .lowerLeft: "L2"
+        case .lowerRight: "R2"
+        }
+    }
+    var title: String {
+        switch self {
+        case .left: "左图"
+        case .right: "右图"
+        case .lowerLeft: "左下图"
+        case .lowerRight: "右下图"
+        }
+    }
 }
 
 // Each displayed file owns its decode. Changing focus never cancels the other pane's RAW preview.
@@ -18,6 +40,8 @@ final class PreviewItem {
     private(set) var rawPreview: CGImage?
     private(set) var loadError: String?
     var isLocked = false
+    @ObservationIgnored var targets: [FocusTarget]?
+    @ObservationIgnored var nextTarget = 0
     @ObservationIgnored private let token: DecodeCancellation
     @ObservationIgnored private var imageTask: Task<Void, Never>?
     @ObservationIgnored private var previewTask: Task<Void, Never>?

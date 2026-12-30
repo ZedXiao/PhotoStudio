@@ -88,6 +88,7 @@ struct ContentView: View {
             let pending = OpenRequests.shared.consume()
             if !pending.isEmpty { browser.openURLs(pending) }
         }
+        .onChange(of: browser.library.groupRaw) { _, _ in browser.refreshGrouping() }
         .onChange(of: browser.visible.isEmpty) { _, empty in if empty { browser.galleryExpanded = false; browser.immersive = false } }
         .onChange(of: browser.deletePlan?.id) { _, plan in if plan == nil { browser.canvasFocusRequest = UUID() } }
     }
@@ -104,7 +105,7 @@ struct ContentView: View {
                         .background {
                             if browser.immersive || browser.reference != nil || browser.photo != nil || browser.activePreview?.rawPreview != nil { canvasColor }
                         }
-                        .backgroundExtensionEffect(isEnabled: browser.photo != nil && background == .system && !browser.immersive)
+                        .backgroundExtensionEffect(isEnabled: !browser.isQuad && browser.photo != nil && background == .system && !browser.immersive)
                         .overlay(alignment: .topTrailing) {
                             if !expanded && !browser.immersive && (browser.showHistogram || browser.showInfo),
                                let photo = browser.photo, let asset = browser.selectedAsset {
@@ -208,8 +209,7 @@ struct ContentView: View {
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItemGroup(placement: .primaryAction) {
             Button { browser.requestZoom(.zoomOut) } label: { Label("缩小", systemImage: "minus.magnifyingglass") }.help("缩小（−）").disabled(browser.photo == nil || browser.galleryExpanded)
-            Text(browser.photo == nil ? "—" : "\(Int(browser.zoomPercent.rounded()))%")
-                .font(.system(size: 11, design: .monospaced)).frame(width: 46).foregroundStyle(.secondary)
+            ZoomReadout(browser: browser)
             Button { browser.requestZoom(.zoomIn) } label: { Label("放大", systemImage: "plus.magnifyingglass") }.help("放大（+）").disabled(browser.photo == nil || browser.galleryExpanded)
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
@@ -231,15 +231,25 @@ struct ContentView: View {
                 .accessibilityIdentifier("trashPhoto")
         }
     }
-    private var canvases: some View {
-        HStack(spacing: 0) {
-            if browser.reference != nil {
-                comparisonPane(.left)
-                Divider()
-                comparisonPane(.right)
-            } else {
-                photoPane(.right)
+    @ViewBuilder private var canvases: some View {
+        if browser.reference == nil {
+            photoPane(.right)
+        } else {
+            VStack(spacing: 0) {
+                comparisonRow(.left)
+                if browser.isQuad {
+                    Divider()
+                    comparisonRow(.lowerLeft)
+                }
             }
+        }
+    }
+
+    private func comparisonRow(_ left: ComparisonSide) -> some View {
+        HStack(spacing: 0) {
+            comparisonPane(left)
+            Divider()
+            comparisonPane(left.opposite)
         }
     }
 
@@ -248,6 +258,8 @@ struct ContentView: View {
         let targeted = dropSide == side
         let active = browser.activeSide == side
         return photoPane(side)
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+            .clipped()
             .contentShape(Rectangle())
             .overlay(alignment: .topLeading) {
                 if let item, !browser.immersive {
@@ -289,6 +301,10 @@ struct ContentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .bottom) {
                 VStack(spacing: 8) {
+                    if browser.activeSide == side, let status = browser.focusStatus {
+                        Text(status).font(.callout.weight(.medium)).padding(8)
+                            .background(.regularMaterial, in: Capsule()).padding(.bottom, 8)
+                    }
                     if item?.rawPreview != nil {
                         Text("临时预览 · 正在解码 RAW 原图…").font(.caption)
                             .padding(.horizontal, 12).padding(.vertical, 6).background(.regularMaterial, in: Capsule())
@@ -313,9 +329,12 @@ struct ContentView: View {
     @ViewBuilder private func preview(_ item: PreviewItem?, side: ComparisonSide) -> some View {
         if let item, let photo = item.photo {
             PhotoCanvas(image: photo.image, imageID: item.asset.cacheKey, request: browser.zoomRequest,
-                        focusRequest: browser.canvasFocusRequest, onZoom: { percent, fit in browser.zoomPercent = percent; browser.isFit = fit },
-                        onNavigate: browser.move, onDelete: browser.askDelete, onImmersive: browser.toggleImmersive, onSelectAll: browser.selectAll, immersive: browser.immersive,
-                        link: browser.reference == nil ? nil : comparison, side: side, isActive: browser.activeSide == side,
+                        focusRequest: browser.canvasFocusRequest, onZoom: { percent, _ in
+                            let value = Int(percent.rounded())
+                            if browser.zoomPercent != value { browser.zoomPercent = value }
+                        },
+                        onNavigate: browser.move, onDelete: browser.askDelete, onImmersive: browser.toggleImmersive, onSelectAll: browser.selectAll, immersive: browser.immersive, showExposure: browser.showExposure,
+                        isQuad: browser.isQuad, link: browser.comparisonSyncEnabled ? comparison : nil, side: side, isActive: browser.activeSide == side,
                         onActivate: { browser.activate(side) })
         } else if let item {
             ZStack {
@@ -370,5 +389,14 @@ struct ContentView: View {
                 } else { Button("刷新文件夹") { browser.refresh() } }
             }
         } else { WelcomeView(browser: browser) }
+    }
+}
+
+// Frequent magnification changes should only invalidate the toolbar readout.
+private struct ZoomReadout: View {
+    let browser: BrowserStore
+    var body: some View {
+        Text(browser.photo == nil ? "—" : "\(browser.zoomPercent)%")
+            .font(.system(size: 11, design: .monospaced)).frame(width: 46).foregroundStyle(.secondary)
     }
 }

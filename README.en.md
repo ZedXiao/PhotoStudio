@@ -4,7 +4,22 @@
 
 A native macOS camera photo browser with a folder tree, full RAW decoding, and Liquid Glass UI. Built with SwiftUI, AppKit, ImageIO, Core Image, and bundled LibRaw 0.22.3, PhotoStudio browses photos in their original folders without importing them into a library.
 
-Published version: **1.4.1 (build 19)** · Minimum OS: **macOS 26.0** · Validated architecture: **Apple Silicon**. The application currently uses a primarily Chinese interface; this repository provides Chinese and English documentation.
+Published version: **1.6.0 (build 25)** · Minimum OS: **macOS 26.0** · Validated architecture: **Apple Silicon**. The application currently uses a primarily Chinese interface; this repository provides Chinese and English documentation.
+
+## New in 1.6.0
+
+- When enabled, auto-advance waits for both a star rating and a pick or reject flag, in either order. You can also choose to advance after either action, only after setting a rating, or only after setting a flag. Auto-advance skips companions synced by the edit. Manual navigation still visits each visible file.
+- Press F to inspect focus at actual size. Local Vision detection cycles through eyes and faces, falling back to the image center. Press ⌘0 to fit again.
+- Press J to highlight clipped channels in red and deep shadows in blue. These are sampled from the rendered sRGB image, so they cannot establish sensor clipping.
+- Press G to compare four images. Preselect four or expand an existing pair. D cycles the active pane, S swaps the current row and arrow keys skip the other displayed images. Drag to replace, or lock a pane to keep it in place.
+- Settings lets you turn synchronized zoom and pan on or off separately for two and four photos. Both default to on. Turn sync off to inspect each image independently. Turning it back on aligns the other images with the active pane.
+- Four-photo comparison reuses full-resolution image layers. During a pinch, scroll or drag, the other panes follow at display refresh intervals and align at the end of the gesture.
+
+### Review and shortcuts
+
+- Enable auto-advance or paired RAW grouping under Settings. Both default to off. With RAW visible, click a format badge to expand a group.
+- Click the footer progress count to filter the folder by picks, rejects, ratings only or unreviewed. Collapsed groups count once, by cover.
+- Press ⌘/ to customize common shortcuts, check conflicts or reset assignments. This guide lists the defaults.
 
 ## New in 1.4.1
 
@@ -19,7 +34,7 @@ Published version: **1.4.1 (build 19)** · Minimum OS: **macOS 26.0** · Validat
 
 - Combine rating, flag, format and analysis filters. Changing a filter clears multi-selection.
 - Command-click to toggle, Shift-click to extend, ⌘A to select the current list and ⇧⌘A to return to one photo. Apply ratings or flags in bulk. The selection menu copies or moves selected originals without overwriting existing files. Batch trash includes only listed files. ⌘Z restores the last trash operation in this window. Folder moves cannot be undone.
-- Press C to compare photos with synchronized zoom and pan. The arrow keys change the active photo. I toggles the EXIF panel alongside the histogram (H).
+- Press C to compare photos. Zoom and pan are synchronized by default. The arrow keys change the active photo. I toggles the EXIF panel alongside the histogram (H).
 - Start local analysis with the sparkles button. Vision compares the 32 most recently active groups in file order. Aesthetics and local edge sharpness inform suggestions. Review individual groups, suggested picks and possible blur. Photos stay local and suggestions never modify files or manual ratings.
 
 Analysis uses thumbnails up to 512 pixels across, honors Include RAW and ignores other filters. Each visible format is evaluated independently. Results are held in memory until the folder or RAW scope changes, or a rescan finds changes. Distant matches can be missed. Use Space to verify sharpness at actual size, especially with haze, noise or shallow depth of field.
@@ -55,7 +70,7 @@ To upgrade from 1.2.7 or earlier, replace the application manually once. From 1.
 
 ## Download and install
 
-Download the DMG or ZIP from [GitHub Release v1.4.1](https://github.com/ZedXiao/PhotoStudio/releases/tag/v1.4.1), for **macOS 26.0+ and Apple Silicon (arm64)**. Open the DMG and drag PhotoStudio to Applications, or extract the ZIP and copy the app. Xcode is not required to run it. The release also includes SHA-256 checksums.
+Download the DMG or ZIP from [GitHub Release v1.6.0](https://github.com/ZedXiao/PhotoStudio/releases/tag/v1.6.0), for **macOS 26.0+ and Apple Silicon (arm64)**. Open the DMG and drag PhotoStudio to Applications, or extract the ZIP and copy the app. Xcode is not required to run it. The release also includes SHA-256 checksums.
 
 **Signing and notarization: this version is ad hoc signed. It is not Apple Developer ID signed and has not been notarized by Apple.**
 

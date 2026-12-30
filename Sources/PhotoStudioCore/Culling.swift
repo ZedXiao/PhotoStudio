@@ -13,7 +13,7 @@ public struct PhotoFilter: Equatable, Sendable {
         }
     }
     public enum Mark: String, CaseIterable, Sendable {
-        case all = "全部标记", pick = "保留", reject = "淘汰", unmarked = "未标记"
+        case all = "全部标记", pick = "保留", reject = "淘汰", unmarked = "未标记", pending = "未处理", ratedOnly = "仅评星"
     }
     public enum Format: String, CaseIterable, Sendable {
         case all = "全部格式", raw = "RAW", jpeg = "JPEG", standard = "非 RAW"
@@ -55,6 +55,8 @@ public struct PhotoFilter: Equatable, Sendable {
         case .pick: return value.flag == .pick
         case .reject: return value.flag == .reject
         case .unmarked: return value.flag == .none
+        case .pending: return value == PhotoReview()
+        case .ratedOnly: return value.stars > 0 && value.flag == .none
         }
     }
 }
@@ -69,6 +71,10 @@ public struct BatchSelection {
     }
     public mutating func selectAll(_ assets: [PhotoAsset]) {
         ids = Set(assets.map(\.id))
+    }
+    public mutating func remove(_ removed: Set<URL>, focus: URL?) {
+        ids.subtract(removed)
+        if let anchor, removed.contains(anchor) { self.anchor = focus }
     }
     public mutating func click(_ index: Int, in assets: [PhotoAsset], focus: URL?, extend: Bool, toggle: Bool) -> URL {
         let target = assets[index].id

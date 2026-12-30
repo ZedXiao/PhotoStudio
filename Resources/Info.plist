@@ -6,8 +6,8 @@
 <key>CFBundleName</key><string>PhotoStudio</string>
 <key>CFBundleDisplayName</key><string>PhotoStudio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.4.1</string>
-<key>CFBundleVersion</key><string>19</string>
+<key>CFBundleShortVersionString</key><string>1.6.0</string>
+<key>CFBundleVersion</key><string>25</string>
 <key>UTExportedTypeDeclarations</key><array><dict>
     <key>UTTypeIdentifier</key><string>app.photostudio.comparison-photo</string>
     <key>UTTypeDescription</key><string>PhotoStudio Comparison Photo</string>

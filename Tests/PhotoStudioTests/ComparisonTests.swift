@@ -5,7 +5,7 @@ import PhotoStudioCore
 
 @MainActor
 final class ComparisonTests: XCTestCase {
-    private func comparing() async throws -> BrowserStore {
+    private func comparing(count: Int = 4) async throws -> BrowserStore {
         let key = "PhotoStudio.tests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: key))
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(key, isDirectory: true)
@@ -18,15 +18,37 @@ final class ComparisonTests: XCTestCase {
             bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false,
             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
         let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        for number in 1...4 { try png.write(to: folder.appendingPathComponent("\(number).png")) }
+        for number in 1...count { try png.write(to: folder.appendingPathComponent("\(number).png")) }
         let browser = BrowserStore(library: LibraryStore(defaults: defaults))
         browser.chooseDirectory(FolderLocation(rootID: UUID(), url: folder))
         for _ in 0..<500 where browser.photo == nil { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(browser.visible.count, 4)
+        XCTAssertEqual(browser.visible.count, count)
         _ = try XCTUnwrap(browser.photo)
         browser.toggleComparison()
         _ = try XCTUnwrap(browser.reference)
         return browser
+    }
+
+    func testPairAndQuadSyncSettingsAreIndependentAndPersist() async throws {
+        let b = try await comparing()
+        XCTAssertTrue(b.comparisonSyncEnabled)
+        b.library.syncPairView = false
+        XCTAssertFalse(b.comparisonSyncEnabled)
+        b.toggleQuad()
+        XCTAssertTrue(b.comparisonSyncEnabled)
+        b.library.syncQuadView = false
+        b.library.syncPairView = true
+        XCTAssertFalse(b.comparisonSyncEnabled)
+        let restored = LibraryStore(defaults: b.library.defaults)
+        XCTAssertTrue(restored.syncPairView)
+        XCTAssertFalse(restored.syncQuadView)
+        b.toggleQuad()
+        XCTAssertFalse(b.comparisonSyncEnabled)
+        b.library.syncPairView = false
+        b.library.syncQuadView = true
+        let reversed = LibraryStore(defaults: b.library.defaults)
+        XCTAssertFalse(reversed.syncPairView)
+        XCTAssertTrue(reversed.syncQuadView)
     }
 
     func testActivationKeepsBothImagesAndTargetsCommands() async throws {
@@ -86,6 +108,100 @@ final class ComparisonTests: XCTestCase {
         b.rate(0)
         XCTAssertNil(b.activePreview)
         XCTAssertFalse(b.canReview)
+    }
+
+    func testAdvanceSkipsBatchAndDoesNotDoubleSkipWhenFiltering() async throws {
+        let b = try await comparing()
+        b.toggleComparison()
+        let ids = b.visible.map(\.id)
+        b.select(ids[0])
+        b.library.autoAdvance = true
+        b.library.advanceTiming = .either
+        b.rate(4)
+        XCTAssertEqual(b.selection, ids[1])
+        b.rate(0)
+        XCTAssertEqual(b.selection, ids[1])
+        var filter = PhotoFilter()
+        filter.mark = .pending
+        b.applyFilter(filter)
+        b.flag(.pick)
+        XCTAssertEqual(b.selection, ids[2])
+        b.applyFilter(PhotoFilter())
+        b.selectThumbnail(ids[1], modifiers: .command)
+        b.flag(.reject)
+        XCTAssertEqual(b.selection, ids[1])
+        XCTAssertEqual(b.batch.ids.count, 2)
+        b.select(ids.last)
+        b.flag(.pick)
+        XCTAssertEqual(b.selection, ids.last)
+    }
+
+    func testFourSelectedWithLocksAndCrossRowDrops() async throws {
+        let b = try await comparing(count: 6)
+        b.toggleComparison()
+        let ids = b.visible.map(\.id)
+        b.select(ids[0])
+        for i in [2,4,5] { b.selectThumbnail(ids[i], modifiers: .command) }
+        b.toggleQuad()
+        XCTAssertTrue(b.isQuad)
+        XCTAssertEqual(ComparisonSide.allCases.compactMap { b.item(on: $0)?.asset.id }, [ids[0],ids[2],ids[4],ids[5]])
+        XCTAssertEqual(b.activeSide, .lowerRight)
+        b.nextPane()
+        XCTAssertEqual(b.activeSide, .left)
+        b.activePreview?.isLocked = true
+        XCTAssertFalse(b.dropComparisonPhoto(ids[0], session: b.comparisonID, on: .lowerLeft))
+        XCTAssertTrue(b.dropComparisonPhoto(ids[2], session: b.comparisonID, on: .lowerLeft))
+        XCTAssertEqual(b.activeSide, .lowerLeft)
+        XCTAssertEqual(b.selection, ids[2])
+        XCTAssertEqual(b.item(on: .right)?.asset.id, ids[4])
+        b.selectThumbnail(ids[3], modifiers: .shift)
+        XCTAssertEqual(b.activeSide, .lowerRight)
+        b.rate(5)
+        XCTAssertEqual(b.library.review(for: b.visible[3]).stars, 5)
+        b.swapComparison()
+        XCTAssertEqual(b.activeSide, .lowerLeft)
+        XCTAssertEqual(b.item(on: .left)?.asset.id, ids[0])
+        XCTAssertEqual(Set(ComparisonSide.allCases.compactMap { b.item(on: $0)?.asset.id }).count, 4)
+        b.toggleQuad()
+        XCTAssertNil(b.reference)
+        XCTAssertEqual(b.selection, ids[3])
+    }
+
+    func testQuadPreservesPairAndSkipsAllOtherPanes() async throws {
+        let b = try await comparing(count: 6)
+        let first = b.item(on: .left)
+        let second = b.item(on: .right)
+        b.toggleQuad()
+        XCTAssertTrue(b.isQuad)
+        XCTAssertTrue(b.item(on: .left) === first)
+        XCTAssertTrue(b.item(on: .right) === second)
+        b.move(1)
+        XCTAssertEqual(b.selection, b.visible[4].id)
+        b.toggleComparison()
+        XCTAssertNil(b.reference)
+        XCTAssertFalse(b.isQuad)
+    }
+
+    func testFocusCyclesOnlyOnActiveAsset() async throws {
+        let b = try await comparing()
+        b.activate(.left)
+        let target = FocusTarget(face: CGRect(x: 0, y: 0, width: 0.5, height: 1), landmarks: [])
+        b.activePreview?.targets = [target]
+        b.inspectFocus()
+        for _ in 0..<100 where b.zoomRequest.command != .inspect(target.point) {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(b.zoomRequest.command, .inspect(target.point))
+        b.activate(.right)
+        XCTAssertNil(b.focusStatus)
+        b.activate(.left)
+        b.activePreview?.targets = []
+        b.inspectFocus()
+        let center = ZoomCommand.inspect(CGPoint(x: 0.5, y: 0.5))
+        for _ in 0..<100 where b.zoomRequest.command != center { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(b.zoomRequest.command, center)
+        b.requestZoom(.fit)
+        XCTAssertNil(b.focusStatus)
     }
 
     func testLockAndExit() async throws {

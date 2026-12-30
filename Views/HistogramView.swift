@@ -24,14 +24,17 @@ struct HistogramView: View {
                 chart(histogram)
                 HStack {
                     let clipped = histogram.clipped
-                    Image(systemName: clipped > 0 ? "exclamationmark.triangle.fill" : "checkmark.circle")
-                        .foregroundStyle(clipped > 0 ? Color.orange : .secondary)
-                    Text(clipped > 0 ? "高光溢出" : "未检测到溢出")
-                    Spacer()
+                    Circle().fill(.red).frame(width: 7, height: 7)
+                    Text("高光")
                     Text(Double(clipped) / Double(max(1, histogram.samples)), format: .percent.precision(.fractionLength(2)))
                         .monospacedDigit()
+                    Spacer()
+                    Circle().fill(.blue).frame(width: 7, height: 7)
+                    Text("阴影")
+                    Text(Double(histogram.shadows) / Double(max(1, histogram.samples)), format: .percent.precision(.fractionLength(2)))
+                        .monospacedDigit()
                 }
-                .font(.caption).help("按显示图像抽样估计，任一 sRGB 通道达到 255 即计入。")
+                .font(.caption).help("预览抽样估计。任一通道达到 255 为高光，所有通道不超过 5 为深阴影。")
             } else {
                 ProgressView().controlSize(.small).frame(height: 116)
             }

@@ -127,14 +127,15 @@ struct AnalysisPanel: View {
 }
 
 struct CullingStatus: View {
+    @ObservedObject private var keys = ShortcutStore.shared
     let browser: BrowserStore
     let showAnalysis: () -> Void
     var body: some View {
         HStack(spacing: 12) {
             if browser.reference != nil {
-                Label("同步对比 · 操作\(browser.activeSide.title)", systemImage: "link")
-                    .help("点击选择操作侧，或按 [ 和 ] 切换。拖入缩略图可换图。")
-                Button("交换", action: browser.swapComparison).disabled(!browser.canSwap).help("交换左右照片（S）")
+                Label(browser.isQuad ? "四图 · 操作 \(browser.activeSide.badge)" : "同步对比 · 操作\(browser.activeSide.title)", systemImage: "link")
+                    .help("点击选择操作侧，或按 \(keys[.left].title) 和 \(keys[.right].title) 切换。拖入缩略图可换图。")
+                Button("交换", action: browser.swapComparison).disabled(!browser.canSwap).help("交换左右照片（\(keys[.swap].title)）")
                 Button("退出对比", action: browser.toggleComparison)
             } else if browser.batch.ids.count > 1 {
                 Text("已选 \(browser.batch.ids.count) 张").fontWeight(.semibold)

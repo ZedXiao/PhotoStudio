@@ -44,20 +44,14 @@ struct ThumbnailItem: View {
     let browser: BrowserStore
     let width: CGFloat
     var onOpen: (() -> Void)? = nil
-    private var side: ComparisonSide? {
-        guard let reference = browser.reference else { return nil }
-        if reference.asset.id == asset.id { return browser.activeSide.opposite }
-        return browser.selection == asset.id ? browser.activeSide : nil
-    }
-
     private func choose() {
         browser.selectThumbnail(asset.id, modifiers: NSApp?.currentEvent?.modifierFlags ?? NSEvent.modifierFlags)
     }
 
     var body: some View {
         let cell = ThumbnailCell(asset: asset, selected: browser.batch.ids.contains(asset.id),
-                      mark: browser.library.review(for: asset), width: width,
-                      advice: browser.report?.photos[asset.id], side: side, comparing: browser.reference != nil,
+                      mark: browser.library.review(for: asset), width: width, stacked: browser.stackCount(asset) > 1,
+                      advice: browser.report?.photos[asset.id], side: browser.side(of: asset.id), comparing: browser.reference != nil,
                       current: browser.batch.ids.count > 1 && browser.selection == asset.id,
                       onOpen: onOpen.map { close in
                           {
@@ -66,10 +60,29 @@ struct ThumbnailItem: View {
                               close()
                           }
                       }, action: choose)
-        if browser.reference != nil && onOpen == nil {
-            cell.draggable(ComparisonDrag(session: browser.comparisonID, id: asset.id))
-        } else {
-            cell
+        Group {
+            if browser.reference != nil && onOpen == nil {
+                cell.draggable(ComparisonDrag(session: browser.comparisonID, id: asset.id))
+            } else {
+                cell
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            let count = browser.stackCount(asset)
+            if count > 1 {
+                let open = browser.isExpanded(asset)
+                Button { browser.toggleStack(asset) } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: open ? "chevron.up" : "square.stack")
+                        Text(open ? asset.format : "RAW + " + String(count - 1))
+                    }
+                    .font(.system(size: 9, weight: .semibold))
+                    .padding(.horizontal, 5).frame(height: 18)
+                    .foregroundStyle(.white).background(.black.opacity(0.84), in: Capsule())
+                }
+                .buttonStyle(.plain).help(open ? "收起同名照片" : "展开同名照片")
+                .padding(.trailing, 5).padding(.bottom, width > 120 ? 25 : 23)
+            }
         }
     }
 }
@@ -79,6 +92,7 @@ private struct ThumbnailCell: View {
     let selected: Bool
     let mark: PhotoReview
     var width: CGFloat = 100
+    let stacked: Bool
     let advice: PhotoAdvice?
     let side: ComparisonSide?
     let comparing: Bool
@@ -128,11 +142,13 @@ private struct ThumbnailCell: View {
                 adviceBadge
             }
             .overlay(alignment: .bottomTrailing) {
-                Text(asset.isRaw ? "RAW" : asset.format)
-                    .font(.system(size: width > 120 ? 10 : 8, weight: .semibold, design: .monospaced))
-                    .padding(.horizontal, 4).padding(.vertical, 2)
-                    .foregroundStyle(.white).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 3))
-                    .padding(5)
+                if !stacked {
+                    Text(asset.isRaw ? "RAW" : asset.format)
+                        .font(.system(size: width > 120 ? 10 : 8, weight: .semibold, design: .monospaced))
+                        .padding(.horizontal, 4).padding(.vertical, 2)
+                        .foregroundStyle(.white).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 3))
+                        .padding(5)
+                }
             }
             .padding(3)
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(selected ? Color.accentColor : .clear, lineWidth: 2))

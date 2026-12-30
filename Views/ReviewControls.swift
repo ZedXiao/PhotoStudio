@@ -15,6 +15,7 @@ enum CanvasBackground: String, CaseIterable {
 }
 
 struct ReviewControls: View {
+    @ObservedObject private var keys = ShortcutStore.shared
     let browser: BrowserStore
 
     var body: some View {
@@ -35,13 +36,13 @@ struct ReviewControls: View {
                     .foregroundStyle(mark.flag == .pick ? Color.green : .secondary)
                     .frame(width: 28, height: 32)
                     .contentShape(Rectangle())
-            }.help("保留 (P)").accessibilityLabel("保留")
+            }.help("保留 (\(keys[.pick].title))").accessibilityLabel("保留")
             Button { browser.flag(browser.batch.ids.count <= 1 && mark.flag == .reject ? .none : .reject) } label: {
                 Image(systemName: mark.flag == .reject ? "xmark.circle.fill" : "xmark.circle")
                     .foregroundStyle(mark.flag == .reject ? Color.red : .secondary)
                     .frame(width: 28, height: 32)
                     .contentShape(Rectangle())
-            }.help("标记淘汰 (X)，不会删除文件").accessibilityLabel("淘汰")
+            }.help("标记淘汰 (\(keys[.reject].title))，不会删除文件").accessibilityLabel("淘汰")
         }
         .font(.system(size: 16, weight: .medium))
         .buttonStyle(.plain)
